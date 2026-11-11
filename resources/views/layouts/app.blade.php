@@ -68,6 +68,41 @@
                     <div class="d-flex flex-column-fluid">
                         <!--begin::Container-->
                         <div class="{{ $containerClass ?? 'container-fluid' }}">
+                            @if (session()->has('simulated_role'))
+                                @php
+                                    $simCov =
+                                        auth()->check() && auth()->user()->coverages->first()
+                                            ? auth()->user()->coverages->first()
+                                            : null;
+                                    $simScopeText = $simCov
+                                        ? ($simCov->cov_ket_cbg
+                                            ? $simCov->cov_ket_cbg . ' (' . $simCov->id_coverage . ')'
+                                            : ($simCov->cov_desc
+                                                ? $simCov->cov_desc . ' (' . $simCov->id_coverage . ')'
+                                                : $simCov->id_coverage))
+                                        : 'Nasional';
+                                @endphp
+                                <div class="alert alert-custom alert-light-warning fade show mb-4 p-3 d-flex align-items-center justify-content-between shadow-sm"
+                                    role="alert">
+                                    <div class="d-flex align-items-center">
+                                        <div class="mr-2">
+                                            <i class="fas fa-info-circle icon-lg text-warning"></i>
+                                        </div>
+                                        <div class="alert-text font-size-sm">
+                                            <strong>Mode Simulasi Aktif:</strong> Anda sedang melihat CRM dari sudut
+                                            pandang role <span
+                                                class="badge badge-warning font-weight-bolder">{{ session('simulated_role') }}</span>
+                                            (Scope Data: <strong>{{ $simScopeText }}</strong>).
+                                        </div>
+                                    </div>
+                                    <form action="{{ route('simulation.reset') }}" method="POST" class="m-0">
+                                        @csrf
+                                        <button type="submit"
+                                            class="btn btn-xs btn-outline-warning font-weight-bold">Kembalikan ke Role
+                                            Asli</button>
+                                    </form>
+                                </div>
+                            @endif
                             @php
                                 $coverageAlertService = app(\App\Services\CoverageReplacementAlertService::class);
                                 $coverageNotificationPayload = collect();

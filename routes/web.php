@@ -8,6 +8,7 @@ use App\Http\Controllers\OutletPerformanceController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\SelloutAdjustmentController;
 use App\Http\Controllers\SellingInController;
+use App\Http\Controllers\SimulationController;
 use App\Http\Controllers\StockController;
 use App\Http\Controllers\TopMarketingController;
 use App\Http\Controllers\UserController;
@@ -55,6 +56,12 @@ Route::middleware('auth')->group(function () {
     Route::prefix('outlet')->name('outlet.')->group(function () {
         Route::get('/history', [OutletPerformanceController::class, 'index'])->name('history');
         Route::get('/history/data', [OutletPerformanceController::class, 'data'])->name('history.data');
+    });
+
+    // Simulation Role Switcher
+    Route::prefix('simulation')->name('simulation.')->group(function () {
+        Route::post('/role', [SimulationController::class, 'switchRole'])->name('switch');
+        Route::post('/reset', [SimulationController::class, 'resetRole'])->name('reset');
     });
 
     // Data Master (Restricted to specific roles)
