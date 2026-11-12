@@ -24,6 +24,21 @@
     <!--end::Layout Themes-->
     <link rel="shortcut icon" href="{{ asset('images/logo/crm-favicon.png') }}" />
     <link href="{{ asset('css/datatables.bundle.css') }}" rel="stylesheet" type="text/css" />
+    <style>
+        /* Keep page filter popups under fixed header (97) and aside (98), while keeping modal popups above .modal (1050) */
+        .select2-dropdown,
+        .daterangepicker,
+        .bootstrap-select > .dropdown-menu {
+            z-index: 95;
+        }
+
+        .modal-open .select2-dropdown,
+        .modal .select2-dropdown,
+        .modal-open .daterangepicker,
+        .modal .bootstrap-select > .dropdown-menu {
+            z-index: 1051;
+        }
+    </style>
 
     @stack('styles')
 </head>

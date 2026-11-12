@@ -7,8 +7,8 @@
     'years' => [],
     'pilars' => [],
     'distributors' => ['KFTD', 'AAM', 'METD'],
-    'divisis' => ['ETHICAL', 'CONSUMER', 'OGB'],
-    'regions' => ['REGION 1', 'REGION 2', 'REGION 3', 'REGION 4', 'REGION 5'],
+    'divisis' => [],
+    'regions' => [],
     'pms' => [],
     'employees' => [],
     'selectedMonth' => null,
@@ -60,6 +60,20 @@
     $yearOptions = count($years) ? $years : range(now()->year, now()->year - 3);
     $activeStartDate = $selectedStartDate ?? ($periodRequired ? now()->startOfMonth()->toDateString() : '');
     $activeEndDate = $selectedEndDate ?? ($periodRequired ? now()->endOfMonth()->toDateString() : '');
+    $normalizeFilterOption = function ($item): array {
+        if (is_array($item)) {
+            $first = reset($item);
+            $val = $item['value'] ?? $item['id'] ?? ($first !== false ? $first : '');
+            $lbl = $item['label'] ?? $item['text'] ?? $item['name'] ?? $val;
+            return ['value' => (string) $val, 'label' => (string) $lbl];
+        }
+        if (is_object($item)) {
+            $val = $item->value ?? $item->id ?? '';
+            $lbl = $item->label ?? $item->text ?? $item->name ?? $val;
+            return ['value' => (string) $val, 'label' => (string) $lbl];
+        }
+        return ['value' => (string) $item, 'label' => (string) $item];
+    };
 @endphp
 
 <div class="card card-custom filter-bar-responsive mb-5">
@@ -103,9 +117,9 @@
                 @if ($showDistributor)
                     <div class="filter-tile">
                         <span class="filter-tile-label">Distributor</span>
-                        <select id="{{ $idDistributor }}" class="form-control selectpicker" data-width="100%" multiple
-                            data-actions-box="true" data-selected-text-format="count > 1" data-none-selected-text="All"
-                            data-select-all-text="Semua" data-deselect-all-text="Reset"
+                        <select id="{{ $idDistributor }}" class="form-control selectpicker" data-width="100%"
+                            data-display="static" multiple data-actions-box="true" data-selected-text-format="count > 1"
+                            data-none-selected-text="All" data-select-all-text="Semua" data-deselect-all-text="Reset"
                             data-count-selected-text="{0} terpilih">
                             @foreach ($distributors as $d)
                                 <option value="{{ $d }}">{{ $d }}</option>
@@ -117,12 +131,13 @@
                 @if ($showDivisi)
                     <div class="filter-tile">
                         <span class="filter-tile-label">Divisi</span>
-                        <select id="{{ $idDivisi }}" class="form-control selectpicker" data-width="100%" multiple
-                            data-actions-box="true" data-selected-text-format="count > 1" data-none-selected-text="All"
-                            data-select-all-text="Semua" data-deselect-all-text="Reset"
+                        <select id="{{ $idDivisi }}" class="form-control selectpicker" data-width="100%"
+                            data-display="static" multiple data-actions-box="true" data-selected-text-format="count > 1"
+                            data-none-selected-text="All" data-select-all-text="Semua" data-deselect-all-text="Reset"
                             data-count-selected-text="{0} terpilih">
                             @foreach ($divisis as $div)
-                                <option value="{{ $div }}">{{ $div }}</option>
+                                @php $opt = $normalizeFilterOption($div); @endphp
+                                <option value="{{ $opt['value'] }}">{{ $opt['label'] }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -131,12 +146,13 @@
                 @if ($showRegion)
                     <div class="filter-tile">
                         <span class="filter-tile-label">Region</span>
-                        <select id="{{ $idRegion }}" class="form-control selectpicker" data-width="100%" multiple
-                            data-actions-box="true" data-selected-text-format="count > 1" data-none-selected-text="All"
-                            data-select-all-text="Semua" data-deselect-all-text="Reset"
+                        <select id="{{ $idRegion }}" class="form-control selectpicker" data-width="100%"
+                            data-display="static" multiple data-actions-box="true" data-selected-text-format="count > 1"
+                            data-none-selected-text="All" data-select-all-text="Semua" data-deselect-all-text="Reset"
                             data-count-selected-text="{0} terpilih">
                             @foreach ($regions as $reg)
-                                <option value="{{ $reg }}">{{ $reg }}</option>
+                                @php $opt = $normalizeFilterOption($reg); @endphp
+                                <option value="{{ $opt['value'] }}">{{ $opt['label'] }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -145,9 +161,9 @@
                 @if ($showPilar)
                     <div class="filter-tile">
                         <span class="filter-tile-label">Pilar</span>
-                        <select id="{{ $idPilar }}" class="form-control selectpicker" data-width="100%" multiple
-                            data-actions-box="true" data-selected-text-format="count > 1" data-none-selected-text="All"
-                            data-select-all-text="Semua" data-deselect-all-text="Reset"
+                        <select id="{{ $idPilar }}" class="form-control selectpicker" data-width="100%"
+                            data-display="static" multiple data-actions-box="true" data-selected-text-format="count > 1"
+                            data-none-selected-text="All" data-select-all-text="Semua" data-deselect-all-text="Reset"
                             data-count-selected-text="{0} terpilih">
                             @foreach ($pilars as $p)
                                 <option value="{{ $p }}">{{ $p }}</option>
@@ -160,9 +176,10 @@
                     <div class="filter-tile">
                         <span class="filter-tile-label">PM</span>
                         <select id="{{ $idPm }}" class="form-control select2-pm" style="width: 100%;" multiple
-                            data-placeholder="All">
+                            data-placeholder="All" data-dropdown-css-class="filter-tile-select2-dropdown">
                             @foreach ($pms as $pm)
-                                <option value="{{ $pm }}">{{ $pm }}</option>
+                                @php $opt = $normalizeFilterOption($pm); @endphp
+                                <option value="{{ $opt['value'] }}">{{ $opt['label'] }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -172,7 +189,8 @@
                     <div class="filter-tile filter-tile-product">
                         <span class="filter-tile-label">Produk</span>
                         <select id="{{ $idProduct }}" class="form-control select2-product" style="width: 100%;"
-                            multiple data-placeholder="All"></select>
+                            multiple data-placeholder="All"
+                            data-dropdown-css-class="filter-tile-select2-dropdown"></select>
                     </div>
                 @endif
 
@@ -180,9 +198,10 @@
                     <div class="filter-tile filter-tile-employee">
                         <span class="filter-tile-label">Employee</span>
                         <select id="{{ $idEmployee }}" class="form-control select2-employee" style="width: 100%;"
-                            multiple data-placeholder="All">
+                            multiple data-placeholder="All" data-dropdown-css-class="filter-tile-select2-dropdown">
                             @foreach ($employees as $emp)
-                                <option value="{{ $emp }}">{{ $emp }}</option>
+                                @php $opt = $normalizeFilterOption($emp); @endphp
+                                <option value="{{ $opt['value'] }}">{{ $opt['label'] }}</option>
                             @endforeach
                         </select>
                     </div>
@@ -194,7 +213,8 @@
                         <span class="filter-tile-label">Bulan</span>
                         <select id="{{ $idBulan }}"
                             class="form-control {{ $bulanMultiple ? 'select2-month' : 'selectpicker' }}"
-                            data-width="100%" style="width: 100%;" @if ($bulanMultiple) multiple @endif>
+                            data-width="100%" data-display="static" style="width: 100%;"
+                            @if ($bulanMultiple) multiple data-dropdown-css-class="filter-tile-select2-dropdown" @endif>
                             @foreach ($months as $num => $name)
                                 <option value="{{ $num }}"
                                     {{ in_array((string) (int) $num, $activeMonths, true) ? 'selected' : '' }}>
@@ -208,7 +228,8 @@
                 @if ($showTahun)
                     <div class="filter-tile" style="flex: 0.8 1 80px; min-width: 75px; max-width: 100px;">
                         <span class="filter-tile-label">Tahun</span>
-                        <select id="{{ $idTahun }}" class="form-control selectpicker" data-width="100%">
+                        <select id="{{ $idTahun }}" class="form-control selectpicker" data-width="100%"
+                            data-display="static">
                             @foreach ($yearOptions as $y)
                                 <option value="{{ $y }}" {{ (int) $y === $activeYear ? 'selected' : '' }}>
                                     {{ $y }}
@@ -221,7 +242,8 @@
                 @if ($showCoverage)
                     <div class="filter-tile">
                         <span class="filter-tile-label">PIC</span>
-                        <select id="{{ $idCoverage }}" class="form-control select2-coverage" style="width: 100%;">
+                        <select id="{{ $idCoverage }}" class="form-control select2-coverage" style="width: 100%;"
+                            data-dropdown-css-class="filter-tile-select2-dropdown">
                             <option value="">All</option>
                         </select>
                     </div>
@@ -230,7 +252,8 @@
                 @if ($showOutlet)
                     <div class="filter-tile">
                         <span class="filter-tile-label">Outlet</span>
-                        <select id="{{ $idOutlet }}" class="form-control select2-outlet" style="width: 100%;">
+                        <select id="{{ $idOutlet }}" class="form-control select2-outlet" style="width: 100%;"
+                            data-dropdown-css-class="filter-tile-select2-dropdown">
                             <option value="">All</option>
                         </select>
                     </div>
@@ -261,6 +284,64 @@
     @push('scripts')
         <script>
             document.addEventListener('DOMContentLoaded', function() {
+                if (window.jQuery) {
+                    let activeCleanup = null;
+
+                    window.jQuery(document).on('select2:open', '.filter-bar-responsive select', function() {
+                        const tile = this.closest('.filter-tile, .filter-item');
+                        if (!tile) return;
+
+                        if (activeCleanup) activeCleanup();
+
+                        const syncDropdown = function() {
+                            const inlineContainer = tile.querySelector('.select2-container');
+                            const dropdownEl = document.querySelector(
+                                'body > .select2-container--open > .select2-dropdown');
+                            if (!inlineContainer || !dropdownEl) return;
+
+                            dropdownEl.classList.add('filter-tile-select2-dropdown');
+
+                            const tileRect = tile.getBoundingClientRect();
+                            const containerRect = inlineContainer.getBoundingClientRect();
+                            const targetWidth = Math.min(Math.max(tileRect.width, 200), window.innerWidth -
+                                16);
+                            const idealLeft = tileRect.left + (tileRect.width - targetWidth) / 2;
+                            const clampedLeft = Math.max(8, Math.min(idealLeft, window.innerWidth -
+                                targetWidth - 8));
+                            const shiftX = Math.round(clampedLeft - containerRect.left);
+                            const gapY = Math.max(2, Math.round(tileRect.bottom - containerRect.bottom +
+                                4));
+
+                            dropdownEl.style.setProperty('--filter-s2-width', targetWidth + 'px');
+                            dropdownEl.style.setProperty('--filter-s2-shift', shiftX + 'px');
+                            dropdownEl.style.setProperty('--filter-s2-gap', gapY + 'px');
+                        };
+
+                        const $select = window.jQuery(this);
+                        const onOutsideScroll = function(e) {
+                            if (e.target instanceof Element && e.target.closest('.select2-container--open')) {
+                                return;
+                            }
+                            $select.select2('close');
+                        };
+                        const cleanup = function() {
+                            window.removeEventListener('resize', syncDropdown);
+                            document.removeEventListener('scroll', onOutsideScroll, true);
+                            if (activeCleanup === cleanup) {
+                                activeCleanup = null;
+                            }
+                        };
+
+                        Promise.resolve().then(syncDropdown);
+                        requestAnimationFrame(syncDropdown);
+
+                        activeCleanup = cleanup;
+                        window.addEventListener('resize', syncDropdown);
+                        document.addEventListener('scroll', onOutsideScroll, true);
+                        $select.off('select2:close.filterPos').on('select2:close.filterPos', cleanup);
+                    });
+                }
+
                 const resetBtn = document.getElementById(@json($idReset));
                 if (!resetBtn) return;
                 resetBtn.addEventListener('click', function() {
@@ -431,9 +512,14 @@
                 font-weight: 600 !important;
             }
 
+            .filter-bar-responsive .filter-tile .bootstrap-select,
+            .filter-bar-responsive .filter-item .bootstrap-select {
+                position: static !important;
+            }
+
             .filter-bar-responsive .filter-tile .bootstrap-select>.btn,
             .filter-bar-responsive .filter-item .bootstrap-select>.btn {
-                padding: 0 14px 0 0 !important;
+                padding: 0 2px 0 0 !important;
                 display: flex !important;
                 align-items: center !important;
                 background-color: transparent !important;
@@ -606,10 +692,38 @@
                 border-radius: 6px !important;
             }
 
+            .select2-dropdown.filter-tile-select2-dropdown {
+                width: var(--filter-s2-width, 300px) !important;
+                min-width: var(--filter-s2-width, 300px) !important;
+                transform: translateX(var(--filter-s2-shift, 0px)) !important;
+                border: 1px solid #E4E6EF !important;
+                border-radius: 6px !important;
+                box-shadow: 0 6px 20px rgba(0, 0, 0, 0.1) !important;
+            }
+
+            .select2-dropdown--below.filter-tile-select2-dropdown {
+                margin-top: var(--filter-s2-gap, 8px) !important;
+            }
+
+            .select2-dropdown--above.filter-tile-select2-dropdown {
+                margin-top: -8px !important;
+            }
+
+            .select2-dropdown.filter-tile-select2-dropdown .select2-results__options {
+                overflow-x: hidden !important;
+            }
+
             .select2-results__option {
                 padding: 3px 8px !important;
                 font-size: 0.72rem !important;
                 line-height: 1.3 !important;
+            }
+
+            .select2-dropdown.filter-tile-select2-dropdown .select2-results__option {
+                white-space: normal !important;
+                word-break: break-word !important;
+                padding: 5px 10px !important;
+                line-height: 1.35 !important;
             }
 
             .select2-search--dropdown {
@@ -632,6 +746,27 @@
                 border-color: #E4E6EF !important;
                 box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08) !important;
                 border-radius: 6px !important;
+            }
+
+            .filter-bar-responsive .filter-tile .bootstrap-select>.dropdown-menu,
+            .filter-bar-responsive .filter-item .bootstrap-select>.dropdown-menu {
+                top: calc(100% + 4px) !important;
+                left: 50% !important;
+                right: auto !important;
+                bottom: auto !important;
+                transform: translateX(-50%) !important;
+                min-width: calc(100% + 2px) !important;
+                width: max-content !important;
+                max-width: 240px !important;
+                margin-top: 0 !important;
+            }
+
+            .filter-bar-responsive .bootstrap-select.show-tick .dropdown-menu li a span.text {
+                margin-right: 20px !important;
+            }
+
+            .filter-bar-responsive .bootstrap-select .dropdown-menu.inner>li.selected>a .check-mark {
+                right: 8px !important;
             }
 
             .bootstrap-select .dropdown-menu.inner {

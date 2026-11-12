@@ -20,7 +20,7 @@
                 autoUpdateInput: false,
                 startDate: start,
                 endDate: end,
-                opens: "left",
+                opens: "right",
                 locale: {
                     format: "DD MMM YYYY",
                     separator: " - ",

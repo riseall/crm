@@ -23,6 +23,14 @@ class DashboardService
         $this->coverageAccess = $coverageAccess;
     }
 
+    /**
+     * Ambil opsi filter dinamis (divisi, region, pm, employee) sesuai scope user.
+     */
+    public function getFilterOptions(?User $user = null): array
+    {
+        return $this->sellout->getDashboardFilterOptions($user);
+    }
+
     // -------------------------------------------------------
     // CACHE HELPER (untuk endpoint DataTables / Drilldown)
     // -------------------------------------------------------

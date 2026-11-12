@@ -532,7 +532,8 @@ $(document).ready(function() {
             const tier = getVisitTier(item.total_kunjungan);
             const marker = L.marker([lat, lng], {
                 icon: buildAqiMarker(item, tier),
-                pane: 'markerPane'
+                pane: 'markerPane',
+                riseOnHover: true
             });
 
             // Lazy popup evaluation: only built when clicked!

@@ -30,12 +30,17 @@ class DashboardController extends Controller
         $user = Auth::user();
         $dashboardAccess = $this->coverageAccess->dashboardAccessConfig($user);
         $dashboardAccess['user_role_context'] = $this->service->getUserRoleContext($user);
+        $filterOptions = $this->service->getFilterOptions($user);
 
         return view('page.dashboard.index', [
             'dashboardAccess' => $dashboardAccess,
             'drilldownLevels' => $dashboardAccess['drilldown_levels'],
             'drilldownDefaultLevel' => $dashboardAccess['default_drilldown_level'],
             'pilars' => ['ETHIPROM', 'ETHICOM', 'OGB', 'OTC'],
+            'divisis' => $filterOptions['divisis'],
+            'regions' => $filterOptions['regions'],
+            'pms' => $filterOptions['pms'],
+            'employees' => $filterOptions['employees'],
             'months' => collect(range(1, 12))
                 ->mapWithKeys(fn($m) => [$m => date('F', mktime(0, 0, 0, $m, 1))])
                 ->toArray(),

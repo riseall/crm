@@ -163,7 +163,6 @@
 .aqi-marker-badge:hover {
     transform: scale(1.22);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.40);
-    z-index: 9999 !important;
 }
 
 .aqi-marker-badge.text-dark-contrast {
@@ -171,14 +170,6 @@
 }
 
 /* ===== Popup Styling ===== */
-.leaflet-popup-pane {
-    z-index: 700 !important;
-}
-
-.leaflet-popup {
-    z-index: 701 !important;
-}
-
 .visit-popup {
     min-width: 220px;
     font-family: inherit;
