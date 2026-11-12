@@ -159,7 +159,7 @@ class User extends Authenticatable
             $roleCriteria = [
                 'General Manager'        => ['cov_level' => 1],
                 'Regional Manager'       => ['cov_level' => 2, 'cov_level_desc' => 'RM'],
-                'Product Manager'        => ['cov_level' => 2, 'cov_level_desc' => 'PM'],
+                'Product Manager'        => ['cov_level' => 2, 'cov_level_desc' => 'PM', 'id_coverage' => '3.11'],
                 'Senior Area Manager'    => ['cov_level' => 3],
                 'Area Manager'           => ['cov_level' => 4],
                 'Medical Representative' => ['cov_level' => 5],
@@ -169,13 +169,17 @@ class User extends Authenticatable
             if (isset($roleCriteria[$simulatedRole])) {
                 $criteria = $roleCriteria[$simulatedRole];
                 $query = Mapping::where('is_active', true);
+                if (isset($criteria['id_coverage'])) {
+                    $query->where('id_coverage', $criteria['id_coverage']);
+                }
                 if (isset($criteria['cov_level'])) {
                     $query->where('cov_level', $criteria['cov_level']);
                 }
                 if (isset($criteria['cov_level_desc'])) {
                     $query->where('cov_level_desc', $criteria['cov_level_desc']);
                 }
-                $sample = $query->first();
+                $sampleQuery = clone $query;
+                $sample = $sampleQuery->whereNotNull('cov_desc')->where('cov_desc', '!=', '')->first() ?? $query->first();
                 if ($sample) {
                     return collect([$sample]);
                 }

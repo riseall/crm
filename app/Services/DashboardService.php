@@ -425,23 +425,7 @@ class DashboardService
 
                         $rm = isset($rmMap[$rmKey]) ? $rmMap[$rmKey] : '-';
                         $sam = isset($samMap[$samKey]) ? $samMap[$samKey] : '-';
-                        if ($sam === '-' && $rmKey) {
-                            foreach ($samMap as $k => $v) {
-                                if (strpos($k, $rmKey . '.') === 0) {
-                                    $sam = $v;
-                                    break;
-                                }
-                            }
-                        }
                         $am = isset($amMap[$amKey]) ? $amMap[$amKey] : '-';
-                        if ($am === '-' && $rmKey) {
-                            foreach ($amMap as $k => $v) {
-                                if (strpos($k, $rmKey . '.') === 0) {
-                                    $am = $v;
-                                    break;
-                                }
-                            }
-                        }
                     }
 
                     $real = (float) $row->total_netto;

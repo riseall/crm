@@ -52,7 +52,7 @@ Dashboard.Charts = (function ($, H) {
 
         chartTrend = new ApexCharts(el, {
             chart: {
-                type: "line",
+                type: "area",
                 height: 320,
                 toolbar: {
                     show: true,
@@ -82,12 +82,29 @@ Dashboard.Charts = (function ($, H) {
             fill: {
                 type: ["gradient", "solid"],
                 gradient: {
-                    shade: "dark",
+                    // shade: "dark",
                     type: "vertical",
-                    shadeIntensity: 0.4,
-                    gradientToColors: ["#A78BFA"],
-                    opacityFrom: 0.5,
-                    opacityTo: 0.05,
+                    shadeIntensity: 0,
+                    inverseColors: false,
+                    colorStops: [
+                [
+                    {
+                        offset: 0,
+                        color: "#5B7CFA",
+                        opacity: 0.4
+                    },
+                    {
+                        offset: 60,
+                        color: "#A78BFA", // Warna ungu lembut Anda di bagian tengah
+                        opacity: 0.15
+                    },
+                    {
+                        offset: 100,
+                        color: "#A78BFA",
+                        opacity: 0
+                    }
+                ]
+            ]
                 },
             },
             stroke: {
@@ -663,6 +680,11 @@ Dashboard.Charts = (function ($, H) {
 
     function initAchievementRace() {
         chartAchievementRaceEl = document.querySelector("#achievementRaceRows");
+
+        var activeRadio = $("#raceModeToggle input[name='race_mode']:checked");
+        if (activeRadio.length) {
+            currentRaceMode = activeRadio.val();
+        }
 
         $("#raceModeToggle input[name='race_mode']").on("change", function () {
             var mode = $(this).val();

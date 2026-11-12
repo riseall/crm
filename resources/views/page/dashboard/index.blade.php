@@ -47,12 +47,15 @@
                                     <span class="achievement-race__legend-swatch"></span>
                                     <span>Achievement</span>
                                 </div>
+                                @php
+                                    $defaultMode = $dashboardAccess['user_role_context']['default_mode'] ?? 'rm';
+                                @endphp
                                 <div class="btn-group btn-group-toggle" id="raceModeToggle" data-toggle="buttons">
-                                    <label class="btn btn-sm btn-outline-primary active" id="btnRaceRM">
-                                        <input type="radio" name="race_mode" value="rm" checked> RM
+                                    <label class="btn btn-sm btn-outline-primary {{ $defaultMode === 'rm' ? 'active' : '' }}" id="btnRaceRM">
+                                        <input type="radio" name="race_mode" value="rm" {{ $defaultMode === 'rm' ? 'checked' : '' }}> RM
                                     </label>
-                                    <label class="btn btn-sm btn-outline-primary" id="btnRacePM">
-                                        <input type="radio" name="race_mode" value="pm"> PM
+                                    <label class="btn btn-sm btn-outline-primary {{ $defaultMode === 'pm' ? 'active' : '' }}" id="btnRacePM">
+                                        <input type="radio" name="race_mode" value="pm" {{ $defaultMode === 'pm' ? 'checked' : '' }}> PM
                                     </label>
                                 </div>
                             </div>
@@ -138,11 +141,11 @@
         <x-slot name="toolbar">
             <div class="d-flex align-items-center flex-wrap mr-2">
                 <div class="btn-group btn-group-toggle" id="tableModeToggle" data-toggle="buttons">
-                    <label class="btn btn-sm btn-outline-primary active" id="btnTableRM">
-                        <input type="radio" name="table_mode" value="rm" checked> RM
+                    <label class="btn btn-sm btn-outline-primary {{ $defaultMode === 'rm' ? 'active' : '' }}" id="btnTableRM">
+                        <input type="radio" name="table_mode" value="rm" {{ $defaultMode === 'rm' ? 'checked' : '' }}> RM
                     </label>
-                    <label class="btn btn-sm btn-outline-primary" id="btnTablePM">
-                        <input type="radio" name="table_mode" value="pm"> PM
+                    <label class="btn btn-sm btn-outline-primary {{ $defaultMode === 'pm' ? 'active' : '' }}" id="btnTablePM">
+                        <input type="radio" name="table_mode" value="pm" {{ $defaultMode === 'pm' ? 'checked' : '' }}> PM
                     </label>
                 </div>
             </div>

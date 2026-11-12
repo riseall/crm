@@ -135,6 +135,10 @@ class CoverageAccessService
             return $query;
         }
 
+        if ($user->hasRole('Product Manager')) {
+            return $query;
+        }
+
         $roots = $this->rootCoverages($user);
 
         if (empty($roots)) {

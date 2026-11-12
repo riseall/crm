@@ -166,7 +166,8 @@ class SelloutQueryService
         $isUnmappedOnly = ($coverageId === 'UNMAPPED' || $request->get('coverage_id') === 'UNMAPPED');
 
         $user = auth()->user();
-        $needsOutletFilter = ($user && !$this->coverageAccess->isGlobalAccessUser($user))
+        $isProductManager = $user && $user->hasRole('Product Manager');
+        $needsOutletFilter = ($user && !$this->coverageAccess->isGlobalAccessUser($user) && !$isProductManager)
             || $request->filled('level')
             || $request->filled('coverage_nik')
             || ($coverageId !== null && trim($coverageId) !== '');
@@ -313,7 +314,8 @@ class SelloutQueryService
         $isUnmappedOnly = ($coverageId === 'UNMAPPED' || $request->get('coverage_id') === 'UNMAPPED');
 
         $user = auth()->user();
-        $needsOutletFilter = ($user && !$this->coverageAccess->isGlobalAccessUser($user))
+        $isProductManager = $user && $user->hasRole('Product Manager');
+        $needsOutletFilter = ($user && !$this->coverageAccess->isGlobalAccessUser($user) && !$isProductManager)
             || $request->filled('level')
             || $request->filled('coverage_nik')
             || ($coverageId !== null && trim($coverageId) !== '');
@@ -441,6 +443,16 @@ class SelloutQueryService
     public function applyTopMarketingScope(Builder $query, DashboardFilterRequest $request): void
     {
         $user = auth()->user();
+        if ($user && $user->hasRole('Product Manager')) {
+            $user->loadMissing('coverages');
+            $pmCov = $user->coverages->first();
+            $pmId = $pmCov ? (string) $pmCov->id_coverage : null;
+            if ($pmId) {
+                $query->where('top.pm', $pmId);
+            }
+            return;
+        }
+
         if ($user && !$this->coverageAccess->isGlobalAccessUser($user)) {
             $roots = $this->coverageAccess->rootCoverages($user);
 
@@ -560,7 +572,7 @@ class SelloutQueryService
         END";
 
         $user = auth()->user();
-        $isGlobal = $user && $this->coverageAccess->isGlobalAccessUser($user);
+        $isGlobal = $user && ($this->coverageAccess->isGlobalAccessUser($user) || $user->hasRole('Product Manager'));
 
         $query = DB::connection(self::CONN_DWH)
             ->table(self::SUMMARY_TABLE . ' as so')
@@ -737,6 +749,26 @@ class SelloutQueryService
 
     public function applyGlobalFilters(Builder $query, DashboardFilterRequest $request, string $pilarCol = 'so.pilar_sub', ?string $distCol = 'so.dist', ?string $prodCol = 'so.code_prod_ph'): void
     {
+        $user = auth()->user();
+        if ($user && $user->hasRole('Product Manager') && $prodCol) {
+            $user->loadMissing('coverages');
+            $pmCov = $user->coverages->first();
+            $pmId = $pmCov ? (string) $pmCov->id_coverage : null;
+            if ($pmId) {
+                $pmProducts = DB::connection(self::CONN_DWH)
+                    ->table('crm_mst_products')
+                    ->where('id_coverage', $pmId)
+                    ->whereNull('deleted_at')
+                    ->pluck('pt_ph')
+                    ->filter()
+                    ->all();
+
+                if (!empty($pmProducts)) {
+                    $query->whereIn($prodCol, $pmProducts);
+                }
+            }
+        }
+
         if ($request->filled('pilar')) {
             $query->whereIn(
                 $pilarCol,
@@ -954,17 +986,29 @@ class SelloutQueryService
 
     public function achievementByPm(DashboardFilterRequest $request): \Illuminate\Support\Collection
     {
-        $pmMappings = DB::connection(self::CONN_DWH)
+        $user = auth()->user();
+        $pmQuery = DB::connection(self::CONN_DWH)
             ->table('crm_mst_mappings')
             ->where('cov_level_desc', 'PM')
-            ->whereNull('deleted_at')
-            ->orderBy('id_coverage')
-            ->get();
+            ->whereNull('deleted_at');
+
+        if ($user && $user->hasRole('Product Manager')) {
+            $user->loadMissing('coverages');
+            $pmCov = $user->coverages->first();
+            $pmId = $pmCov ? (string) $pmCov->id_coverage : null;
+            if ($pmId) {
+                $pmQuery->where('id_coverage', $pmId);
+            }
+        } elseif ($request->filled('pm')) {
+            $pmQuery->where('id_coverage', $request->input('pm'));
+        }
+
+        $pmMappings = $pmQuery->orderBy('id_coverage')->get();
 
         $niks = $pmMappings->pluck('cov_nik')->filter()->unique()->values()->all();
         $users = !empty($niks) ? User::whereIn('nik', $niks)->pluck('name', 'nik')->all() : [];
 
-        $topQuery = $this->topMarketingBaseQuery($request);
+        $topQuery = $this->topMarketingBaseQuery($request, false);
         $topRows = $topQuery->selectRaw("TRIM(top.pm) as pm, SUM(top.val_net) as total_top")
             ->whereNotNull('top.pm')
             ->where('top.pm', '!=', '')
@@ -978,7 +1022,7 @@ class SelloutQueryService
             ->whereNull('mp.deleted_at')
             ->whereBetween('so.tgl_faktur', [$start, $end]);
 
-        $this->applyGlobalFilters($realQuery, $request, 'so.pilar_sub', 'so.dist', 'so.code_prod_ph');
+        $this->applyGlobalFilters($realQuery, $request, 'so.pilar_sub', 'so.dist', null);
 
         $realRows = $realQuery->selectRaw("mp.id_coverage as pm, SUM(so.netto) as total_netto")
             ->groupBy('mp.id_coverage')
@@ -1021,28 +1065,8 @@ class SelloutQueryService
         $mappingsQuery = DB::connection(self::CONN_DWH)
             ->table('crm_mst_mappings')
             ->where('cov_level', $targetNum)
+            ->where('id_coverage', 'like', $parentCoverageId . '.%')
             ->whereNull('deleted_at');
-
-        if ($targetLevel === 'AM') {
-            $amInTop = DB::connection(self::CONN_DWH)
-                ->table('crm_top_marketing')
-                ->where('sam', $parentCoverageId)
-                ->pluck('am')
-                ->unique()
-                ->values()
-                ->all();
-
-            $mappingsQuery->where(function ($q) use ($parentCoverageId, $amInTop) {
-                $q->where('id_coverage', 'like', $parentCoverageId . '.%');
-                if (!empty($amInTop)) {
-                    $q->orWhereIn('id_coverage', $amInTop);
-                }
-            });
-        } elseif ($targetLevel === 'MR') {
-            $mappingsQuery->where('id_coverage', 'like', $parentCoverageId . '.%');
-        } else {
-            $mappingsQuery->where('id_coverage', 'like', $parentCoverageId . '.%');
-        }
 
         $mappings = $mappingsQuery->orderBy('id_coverage')->get();
         if ($mappings->isEmpty()) {
@@ -1066,6 +1090,7 @@ class SelloutQueryService
         $levelCol = strtolower($targetLevel);
         $topRows = $this->topMarketingBaseQuery($request)
             ->whereNotNull('top.' . $levelCol)
+            ->where('top.' . $levelCol, 'like', $parentCoverageId . '.%')
             ->selectRaw("TRIM(top.{$levelCol}) as cov_id, SUM(top.val_net) as total_top")
             ->groupBy(DB::raw("TRIM(top.{$levelCol})"))
             ->pluck('total_top', 'cov_id');
@@ -1095,6 +1120,7 @@ class SelloutQueryService
                     $j->on('so.id_konversi', '=', 'mo.id_konversi')
                         ->whereRaw($this->pilarMatchSql('so.pilar_sub', 'mo.pilar'));
                 })
+                ->where('mo.id_coverage', 'like', $parentCoverageId . '.%')
                 ->whereBetween('so.tgl_faktur', [$start, $end]);
 
             $this->applyGlobalFilters($realQuery, $request, 'so.pilar_sub', 'so.dist', 'so.code_prod_ph');
