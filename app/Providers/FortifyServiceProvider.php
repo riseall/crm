@@ -25,7 +25,19 @@ class FortifyServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->singleton(\Laravel\Fortify\Contracts\LoginResponse::class, function () {
+            return new class implements \Laravel\Fortify\Contracts\LoginResponse {
+                public function toResponse($request)
+                {
+                    $user = $request->user();
+                    if ($user && $user->hasAnyRole(\App\Services\CoverageAccessService::MANAGEMENT_KP_ROLE_NAMES)) {
+                        return redirect()->intended(route('performance-overview.index'));
+                    }
+
+                    return redirect()->intended(\App\Providers\RouteServiceProvider::HOME);
+                }
+            };
+        });
     }
 
     /**

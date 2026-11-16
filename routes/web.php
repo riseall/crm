@@ -5,6 +5,7 @@ use App\Http\Controllers\MappingController;
 use App\Http\Controllers\OutletController;
 use App\Http\Controllers\OutletExportController;
 use App\Http\Controllers\OutletPerformanceController;
+use App\Http\Controllers\PerformanceOverviewController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\SelloutAdjustmentController;
 use App\Http\Controllers\SellingInController;
@@ -34,6 +35,13 @@ use Illuminate\Support\Facades\Route;
 Route::redirect('/', 'login');
 
 Route::middleware('auth')->group(function () {
+    Route::middleware(['role:' . implode('|', \App\Services\CoverageAccessService::MANAGEMENT_KP_ROLE_NAMES)])
+        ->prefix('performance-overview')
+        ->name('performance-overview.')
+        ->group(function () {
+            Route::get('/',     [PerformanceOverviewController::class, 'index'])->name('index');
+            Route::get('/data', [PerformanceOverviewController::class, 'data'])->name('data');
+        });
     // Dashboard
     // Route::get('/dashboard', function () {
     //     return view('dashboard');

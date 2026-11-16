@@ -17,6 +17,20 @@ class SelloutQueryService
     private const CACHE_TTL = 300;
     private const CACHE_VERSION = 'v22';
     private const SUMMARY_TABLE = 'crm_sellout_summary';
+    private const CANONICAL_PILAR_MAP = [
+        'ETHICOM'   => 'ETHICOM',
+        'ETHI-KOM'  => 'ETHICOM',
+        'ETHI KOM'  => 'ETHICOM',
+        'ETHIPROM'  => 'ETHIPROM',
+        'ETHI-PROM' => 'ETHIPROM',
+        'ETHI PROM' => 'ETHIPROM',
+        'OGB'       => 'OGB',
+        'GENERIK'   => 'OGB',
+        'OTC'       => 'OTC',
+        'EXPORT'    => 'EXPORT',
+        'ALKES'     => 'ALKES',
+        'TOLL IN'   => 'TOLL IN',
+    ];
 
     private function dwhDatabaseName(): string
     {
@@ -67,6 +81,49 @@ class SelloutQueryService
         }
 
         return strtoupper(trim($pilar));
+    }
+
+    /**
+     * Map berbagai varian penulisan pilar menjadi label kanonik (Ethi-KOM, Ethi-PROM, OGB, OTC, dst).
+     */
+    public function canonicalPilar(?string $pilar): string
+    {
+        $trimmed = trim((string) $pilar);
+        if ($trimmed === '') {
+            return 'LAINNYA';
+        }
+
+        $upper = strtoupper($trimmed);
+        return self::CANONICAL_PILAR_MAP[$upper] ?? $trimmed;
+    }
+
+    /**
+     * Ekspansi input filter pilar ke seluruh alias yang tersimpan di tabel summary/TOP.
+     *
+     * @param array $pilars
+     * @return array
+     */
+    public function expandPilarFilterValues(array $pilars): array
+    {
+        $expanded = [];
+        foreach ($pilars as $pilar) {
+            $normalized = $this->normalizePilarValue((string) $pilar);
+            if ($normalized === null) {
+                continue;
+            }
+
+            $canonical = self::CANONICAL_PILAR_MAP[$normalized] ?? $normalized;
+            $expanded[] = $normalized;
+            $expanded[] = $canonical;
+
+            foreach (self::CANONICAL_PILAR_MAP as $variant => $target) {
+                if ($target === $canonical) {
+                    $expanded[] = $variant;
+                }
+            }
+        }
+
+        return array_values(array_unique($expanded));
     }
 
     // -------------------------------------------------------
@@ -981,9 +1038,8 @@ class SelloutQueryService
             'R3'             => ['3', 'R3'],
             '4'              => ['4', 'R4'],
             'R4'             => ['4', 'R4'],
-            'MODERN CHANNEL' => ['MODERN CHANNEL', 'MODERN OUTLET', 'MMR'],
-            'MODERN OUTLET'  => ['MODERN CHANNEL', 'MODERN OUTLET', 'MMR'],
-            'MMR'            => ['MODERN CHANNEL', 'MODERN OUTLET', 'MMR'],
+            'MODERN CHANNEL' => ['MODERN CHANNEL', 'MODERN OUTLET'],
+            'MODERN OUTLET'  => ['MODERN CHANNEL', 'MODERN OUTLET'],
         ];
 
         $expanded = [];
@@ -1074,14 +1130,19 @@ class SelloutQueryService
         }
 
         if ($request->filled('pilar')) {
-            $query->whereIn(
-                $pilarCol,
-                collect($request->input('pilar'))
-                    ->map(fn($pilar) => $this->normalizePilarValue($pilar))
-                    ->unique()
-                    ->values()
-                    ->all()
-            );
+            $rawPilars = (array) $request->input('pilar');
+            $filterValues = $targetType === 'top'
+                ? $this->expandPilarFilterValues($rawPilars)
+                : collect($rawPilars)
+                ->map(fn($pilar) => $this->normalizePilarValue($pilar))
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+
+            if (!empty($filterValues)) {
+                $query->whereIn($pilarCol, $filterValues);
+            }
         }
 
         if ($distCol && $request->filled('distributor')) {

@@ -28,15 +28,95 @@
         /* Keep page filter popups under fixed header (97) and aside (98), while keeping modal popups above .modal (1050) */
         .select2-dropdown,
         .daterangepicker,
-        .bootstrap-select > .dropdown-menu {
+        .bootstrap-select>.dropdown-menu {
             z-index: 95;
         }
 
         .modal-open .select2-dropdown,
         .modal .select2-dropdown,
         .modal-open .daterangepicker,
-        .modal .bootstrap-select > .dropdown-menu {
+        .modal .bootstrap-select>.dropdown-menu {
             z-index: 1051;
+        }
+
+        /* Global card border */
+        .card.card-custom {
+            border: 1px solid #E4E6EF;
+        }
+
+        /* Global tidy datatable card */
+        .datatable-card-responsive .table-responsive {
+            margin-bottom: 0;
+        }
+
+        .datatable-card-responsive .table th,
+        .datatable-card-responsive .table td {
+            padding: 0.65rem 0.85rem;
+        }
+
+        .datatable-card-responsive .table th:first-child,
+        .datatable-card-responsive .table td:first-child {
+            padding-left: 1rem !important;
+        }
+
+        .datatable-card-responsive .table th:last-child,
+        .datatable-card-responsive .table td:last-child {
+            padding-right: 1rem !important;
+        }
+
+        .datatable-card-responsive .table thead th {
+            background-color: #F3F6F9;
+            color: #3F4254;
+            font-size: 0.78rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+            border-top: 0;
+            border-bottom: 1px solid #E4E6EF;
+            vertical-align: middle;
+            white-space: nowrap;
+        }
+
+        .datatable-card-responsive .table tbody td {
+            font-size: 0.85rem;
+            vertical-align: middle;
+            border-color: #EBEDF3;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .datatable-card-responsive .table tfoot th,
+        .datatable-card-responsive .table tfoot td {
+            background-color: #F7F8FA;
+            color: #181C32;
+            font-weight: 700;
+            border-top: 2px solid #D1D5DB;
+            vertical-align: middle;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        /* Section header with horizontal bar */
+        .section-divider {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin: 1.25rem 0 1rem;
+        }
+
+        .section-divider-title {
+            font-size: 1rem;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            color: #181C32;
+            white-space: nowrap;
+        }
+
+        .section-divider-bar {
+            flex: 1;
+            height: 14px;
+            background-color: #5E6278;
+            border-radius: 2px;
         }
     </style>
 

@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\StockSummary;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Log;
 
 class SyncStockSummary extends Command
@@ -13,11 +14,12 @@ class SyncStockSummary extends Command
     protected $description = 'Sinkronisasi data langsung dari tabel-tabel DWH ke tabel lokal crm_stock_summary via Truncate';
 
     private string $dwh = 'db_dwh'; // Nama koneksi DWH Anda
+    private string $eis = 'db_eis'; // Nama koneksi database EIS (tabel inventory GPJ)
 
     public function handle()
     {
         $this->info('Memulai sinkronisasi langsung dari tabel DWH...');
-        
+
         try {
             // 1. Kosongkan tabel lokal terlebih dahulu
             StockSummary::truncate();
@@ -27,10 +29,10 @@ class SyncStockSummary extends Command
             $this->syncAAM();
             $this->syncKFTD();
             $this->syncMETD();
+            $this->recordMonthlySnapshot();
 
             $this->info('Sinkronisasi seluruh source selesai dengan sukses!');
             return Command::SUCCESS;
-
         } catch (\Exception $e) {
             Log::error('Gagal sinkronisasi stock summary: ' . $e->getMessage());
             $this->error('Terjadi kesalahan: ' . $e->getMessage());
@@ -39,40 +41,46 @@ class SyncStockSummary extends Command
     }
 
     /**
-     * SINKRONISASI SOURCE: GPJ
+     * SINKRONISASI SOURCE: GPJ (langsung dari tabel inventory di database db_eis)
      */
     private function syncGPJ()
     {
-        $this->info('Mengonversi data GPJ...');
+        $this->info('Mengonversi data GPJ dari database EIS (inventory)...');
 
-        $query = DB::connection($this->dwh)
-            ->table('stock_ph_in_gpj as sg')
-            ->leftJoin(DB::raw('(
-                select pt_ph, max(pilar_sub) as pilar_sub 
-                from v_pt_mstr_dist 
-                group by pt_ph
-            ) as vp'), 'vp.pt_ph', '=', 'sg.pt_part')
+        $query = DB::connection($this->eis)
+            ->table('inventory as inv')
+            ->whereNotNull('inv.ItemNumber')
+            ->where('inv.ItemNumber', '<>', '')
+            ->where('inv.QtyOh', '>', 0)
             ->selectRaw("
                 'GPJ' AS source,
-                sg.pt_part AS pt_ph,
+                inv.ItemNumber AS pt_ph,
                 '' AS pt_dist,
-                sg.pt_desc AS pt_desc,
+                COALESCE(inv.NamaProduct, '') AS pt_desc,
                 'GPJ' AS cabang,
-                sg.stock AS stock,
-                sg.ptprice AS ptprice,
-                sg.rharga AS value,
-                (CASE WHEN vp.pilar_sub = 'GENERIK' THEN 'OGB' ELSE vp.pilar_sub END) AS pilar,
-                sg.expdt AS exp_date,
+                COALESCE(inv.QtyOh, 0) AS stock,
+                COALESCE(inv.HasatHjp, 0) AS ptprice,
+                inv.NilaiHjp AS value,
                 (CASE 
-                    WHEN sg.expdt < CURDATE() THEN 'sudah_ed'
-                    WHEN sg.expdt < (CURDATE() + INTERVAL 3 MONTH) THEN '1_3'
-                    WHEN sg.expdt < (CURDATE() + INTERVAL 7 MONTH) THEN '4_7'
-                    WHEN sg.expdt < (CURDATE() + INTERVAL 12 MONTH) THEN '8_12'
-                    WHEN sg.expdt < (CURDATE() + INTERVAL 17 MONTH) THEN '13_17'
+                    WHEN UPPER(TRIM(inv.tim)) = 'ETH.COMM' THEN 'ETHICOM'
+                    WHEN UPPER(TRIM(inv.tim)) = 'ETH.NON COMM' THEN 'ETHIPROM'
+                    WHEN UPPER(TRIM(inv.tim)) = 'GENERIK' THEN 'OGB'
+                    WHEN UPPER(TRIM(inv.tim)) = 'OTC' THEN 'OTC'
+                    WHEN UPPER(TRIM(inv.comments)) LIKE '%EKSPORT%' OR UPPER(TRIM(inv.comments)) LIKE '%EXPORT%' THEN 'EXPORT'
+                    WHEN UPPER(TRIM(inv.comments)) LIKE '%TOLL%' THEN 'TOLL IN'
+                    ELSE 'LAINNYA'
+                END) AS pilar,
+                inv.TglExpired AS exp_date,
+                (CASE 
+                    WHEN inv.TglExpired < CURDATE() THEN 'sudah_ed'
+                    WHEN inv.TglExpired < (CURDATE() + INTERVAL 3 MONTH) THEN '1_3'
+                    WHEN inv.TglExpired < (CURDATE() + INTERVAL 7 MONTH) THEN '4_7'
+                    WHEN inv.TglExpired < (CURDATE() + INTERVAL 12 MONTH) THEN '8_12'
+                    WHEN inv.TglExpired < (CURDATE() + INTERVAL 17 MONTH) THEN '13_17'
                     ELSE 'gt_18'
                 END) AS kelompok_ed
             ")
-            ->orderBy('sg.pt_part');
+            ->orderBy('inv.ItemNumber');
 
         $query->chunk(2000, function ($rows) {
             $this->insertToLocal($rows);
@@ -221,5 +229,46 @@ class SyncStockSummary extends Command
         }
 
         StockSummary::insert($insertData);
+    }
+
+    /**
+     * Simpan/perbarui snapshot bulanan per source agar tren stok bulanan tetap tersedia meski summary di-truncate.
+     */
+    private function recordMonthlySnapshot(): void
+    {
+        if (!Schema::connection($this->dwh)->hasTable('crm_stock_monthly_snapshots')) {
+            return;
+        }
+
+        $now = now();
+        $rows = DB::connection($this->dwh)
+            ->table('crm_stock_summary')
+            ->select(
+                'source',
+                DB::raw('COALESCE(SUM(stock), 0) as total_stock'),
+                DB::raw('COALESCE(SUM(value), 0) as total_value')
+            )
+            ->whereNotNull('source')
+            ->groupBy('source')
+            ->get();
+
+        foreach ($rows as $row) {
+            DB::connection($this->dwh)
+                ->table('crm_stock_monthly_snapshots')
+                ->updateOrInsert(
+                    [
+                        'tahun'  => (int) $now->year,
+                        'bulan'  => (int) $now->month,
+                        'source' => (string) $row->source,
+                    ],
+                    [
+                        'total_stock'   => round((float) $row->total_stock, 2),
+                        'total_value'   => round((float) $row->total_value, 2),
+                        'snapshot_date' => $now->toDateString(),
+                        'updated_at'    => $now,
+                        'created_at'    => $now,
+                    ]
+                );
+        }
     }
 }

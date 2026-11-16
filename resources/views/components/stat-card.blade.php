@@ -51,7 +51,7 @@
     @push('styles')
         <style>
             .stat-card {
-                border: none !important;
+                border: 1px solid #E4E6EF !important;
                 border-radius: 12px !important;
                 background: #ffffff !important;
                 box-shadow: 0 4px 18px rgba(0, 0, 0, 0.05) !important;

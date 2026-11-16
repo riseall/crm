@@ -37,8 +37,9 @@
             data-menu-dropdown-timeout="500">
             <!--begin::Menu Nav-->
             <ul class="menu-nav">
-                <li class="menu-item menu-item-active" aria-haspopup="true">
-                    <a href="javascript:void(0)" class="menu-link">
+                @hasanyrole(\App\Services\CoverageAccessService::MANAGEMENT_KP_ROLE_NAMES)
+                    <li class="menu-item" aria-haspopup="true">
+                        <a href="{{ route('performance-overview.index') }}" class="menu-link">
                         <span class="svg-icon menu-icon">
                             <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
                                 width="24px" height="24px" viewBox="0 0 24 24" version="1.1">
@@ -56,8 +57,9 @@
                         <span class="menu-text">Performance Overview</span>
                     </a>
                 </li>
+                @endhasanyrole
 
-                <li class="menu-item menu-item-active" aria-haspopup="true">
+                <li class="menu-item" aria-haspopup="true">
                     <a href="{{ route('dashboard.index') }}" class="menu-link">
                         <span class="svg-icon menu-icon">
                             <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"

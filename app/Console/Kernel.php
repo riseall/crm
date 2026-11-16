@@ -15,28 +15,30 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule)
     {
-        // $schedule->command('inspire')->hourly();
+        // 1. Sync HRMS setiap hari jam 04:00 WIB
         $schedule->command('hrms:sync')
             ->timezone('Asia/Jakarta')
             ->dailyAt('04:00')
             ->withoutOverlapping()
             ->appendOutputTo(storage_path('logs/hrms-sync.log'));
 
+        // 2. Refresh Sellout: jam 06:40, 08:40, 10:40, 12:40 WIB
         $schedule->command('sellout:refresh-summary')
             ->timezone('Asia/Jakarta')
-            ->dailyAt('12:00')
+            ->cron('40 6-12/2 * * *')
             ->withoutOverlapping()
             ->appendOutputTo(storage_path('logs/sellout-summary-refresh.log'));
 
-        $schedule->command('qad:sync-stock-gpj')
+        // 3. Kompilasi Stok (GPJ langsung dari EIS + AAM + KFTD + METD) & Snapshot: jam 09:00 dan 12:15 WIB
+        $schedule->command('stock:refresh-summary')
             ->timezone('Asia/Jakarta')
-            ->dailyAt('05:00')
+            ->dailyAt('09:00')
             ->withoutOverlapping()
-            ->appendOutputTo(storage_path('logs/qad-stock-gpj-sync.log'));
+            ->appendOutputTo(storage_path('logs/stock-refresh-summary.log'));
 
         $schedule->command('stock:refresh-summary')
             ->timezone('Asia/Jakarta')
-            ->dailyAt('09:45')
+            ->dailyAt('13.10')
             ->withoutOverlapping()
             ->appendOutputTo(storage_path('logs/stock-refresh-summary.log'));
     }

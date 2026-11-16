@@ -82,29 +82,12 @@ Dashboard.Charts = (function ($, H) {
             fill: {
                 type: ["gradient", "solid"],
                 gradient: {
-                    // shade: "dark",
                     type: "vertical",
                     shadeIntensity: 0,
                     inverseColors: false,
-                    colorStops: [
-                [
-                    {
-                        offset: 0,
-                        color: "#5B7CFA",
-                        opacity: 0.4
-                    },
-                    {
-                        offset: 60,
-                        color: "#A78BFA", // Warna ungu lembut Anda di bagian tengah
-                        opacity: 0.15
-                    },
-                    {
-                        offset: 100,
-                        color: "#A78BFA",
-                        opacity: 0
-                    }
-                ]
-            ]
+                    opacityFrom: 0.45,
+                    opacityTo: 0.02,
+                    stops: [0, 90, 100],
                 },
             },
             stroke: {
@@ -189,7 +172,24 @@ Dashboard.Charts = (function ($, H) {
     function renderTrendSeries(res) {
         if (!chartTrend || !res) return Promise.resolve();
 
+        // Hindari bug ApexCharts: reset flag null values agar area tidak terpotong menjadi poligon vertikal
+        if (chartTrend.w && chartTrend.w.globals) {
+            chartTrend.w.globals.hasNullValues = false;
+        }
+
         var isHari = res.mode === "hari";
+        if (isHari && res.data && res.data.length) {
+            var validLength = 0;
+            while (validLength < res.data.length && res.data[validLength] !== null) {
+                validLength++;
+            }
+            if (validLength > 0 && validLength < res.data.length) {
+                res.data = res.data.slice(0, validLength);
+                if (res.labels) res.labels = res.labels.slice(0, validLength);
+                if (res.top_data) res.top_data = res.top_data.slice(0, validLength);
+            }
+        }
+
         var title = isHari
             ? "Netto per Hari - " + res.period
             : "Netto per Bulan - " + res.period;
@@ -219,12 +219,12 @@ Dashboard.Charts = (function ($, H) {
                 fill: {
                     type: hasTop ? ["gradient", "solid"] : "gradient",
                     gradient: {
-                        shade: "dark",
                         type: "vertical",
-                        shadeIntensity: 0.4,
-                        gradientToColors: ["#A78BFA"],
-                        opacityFrom: 0.5,
-                        opacityTo: 0.05,
+                        shadeIntensity: 0,
+                        inverseColors: false,
+                        opacityFrom: 0.45,
+                        opacityTo: 0.02,
+                        stops: [0, 90, 100],
                     },
                 },
                 markers: {
@@ -254,12 +254,12 @@ Dashboard.Charts = (function ($, H) {
             fill: {
                 type: "gradient",
                 gradient: {
-                    shade: "dark",
                     type: "vertical",
-                    shadeIntensity: 0.4,
-                    gradientToColors: ["#A78BFA"],
-                    opacityFrom: 0.5,
-                    opacityTo: 0.05,
+                    shadeIntensity: 0,
+                    inverseColors: false,
+                    opacityFrom: 0.45,
+                    opacityTo: 0.02,
+                    stops: [0, 90, 100],
                 },
             },
             markers: {
