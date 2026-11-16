@@ -14,8 +14,8 @@ use Illuminate\Support\Facades\Schema;
 class PerformanceOverviewService
 {
     private const PILAR_ORDER = [
-        'Ethi-KOM',
-        'Ethi-PROM',
+        'ETHICOM',
+        'ETHIPROM',
         'OGB',
         'OTC',
         'ALKES',
@@ -25,8 +25,8 @@ class PerformanceOverviewService
     ];
 
     private const CORE_PILARS = [
-        'Ethi-KOM',
-        'Ethi-PROM',
+        'ETHICOM',
+        'ETHIPROM',
         'OGB',
     ];
 

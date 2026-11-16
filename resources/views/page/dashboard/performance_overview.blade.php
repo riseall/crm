@@ -1,10 +1,6 @@
 @extends('layouts.app', ['title' => 'Performance Overview'])
 
 @section('content')
-    {{-- Filter Ringkas menggunakan <x-filter-bar> --}}
-    <x-filter-bar title="Performance Overview" subtitle="Ringkasan performa Selling Out, Selling In, dan Stock GPJ vs Cabang"
-        icon="fa-tachometer-alt" />
-
     {{-- ================= SECTION 1 & 2: SELLING OUT & SELLING IN ================= --}}
     @php
         $salesSections = [['key' => 'so', 'title' => 'Selling Out'], ['key' => 'si', 'title' => 'Selling In']];
@@ -21,8 +17,8 @@
         {{-- 4 KPI Cards via <x-stat-card> native theme --}}
         <div class="row mb-4">
             <div class="col-12 col-sm-6 col-xl-3 mb-3 mb-xl-0">
-                <x-stat-card title="NETTO YTD" value="-" value-id="{{ $key }}_netto_ytd"
-                    subtitle="Realisasi YTD" icon="fas fa-coins" color="primary" />
+                <x-stat-card title="NETTO YTD" value="-" value-id="{{ $key }}_netto_ytd" subtitle="Realisasi YTD"
+                    icon="fas fa-coins" color="primary" />
             </div>
             <div class="col-12 col-sm-6 col-xl-3 mb-3 mb-xl-0">
                 <x-stat-card title="ACH YTD" value="-" value-id="{{ $key }}_ach_ytd"
@@ -177,8 +173,8 @@
             routes: {
                 data: "{{ route('performance-overview.data') }}",
             },
-            defaultYear: {{ (int) $selectedYear }},
-            defaultMonth: {{ (int) $selectedMonth }},
+            defaultYear: {{ (int) ($selectedYear ?? now()->year) }},
+            defaultMonth: {{ (int) ($selectedMonth ?? now()->month) }},
         };
     </script>
     <script
