@@ -10,7 +10,7 @@
 @section('content')
     {{-- ===== FILTER BAR (8 FILTERS IN ONE LINE) ===== --}}
     <x-filter-bar :months="$months" :years="range(now()->year, now()->year - 3)" :pilars="$pilars" :divisis="$divisis" :regions="$regions"
-        :pms="$pms" :employees="$employees" title="Performance Selling Out" icon="fa-shopping-cart" :show-period="true"
+        :pms="$pms" :employees="$employees" :products="$products" title="Performance Selling Out" icon="fa-shopping-cart" :show-period="true"
         :show-distributor="true" :show-divisi="true" :show-region="true" :show-pilar="true" :show-pm="true" :show-product="true"
         :show-employee="true" :show-bulan="false" :show-tahun="false" :show-reset="true" id-reset="btnResetSellingOut" />
 

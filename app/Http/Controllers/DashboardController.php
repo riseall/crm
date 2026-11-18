@@ -41,6 +41,7 @@ class DashboardController extends Controller
             'regions' => $filterOptions['regions'],
             'pms' => $filterOptions['pms'],
             'employees' => $filterOptions['employees'],
+            'products' => $filterOptions['products'] ?? [],
             'months' => collect(range(1, 12))
                 ->mapWithKeys(fn($m) => [$m => date('F', mktime(0, 0, 0, $m, 1))])
                 ->toArray(),

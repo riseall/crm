@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Http\Requests\DashboardFilterRequest;
+use App\Models\MPart;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\Query\Builder;
@@ -15,7 +16,7 @@ class SelloutQueryService
     private const CONN_DWH = 'db_dwh';
     private const CONN_AUTH = 'mysql';
     private const CACHE_TTL = 300;
-    private const CACHE_VERSION = 'v22';
+    private const CACHE_VERSION = 'v23';
     private const SUMMARY_TABLE = 'crm_sellout_summary';
     private const CANONICAL_PILAR_MAP = [
         'ETHICOM'   => 'ETHICOM',
@@ -897,10 +898,10 @@ class SelloutQueryService
                     ->all();
 
                 $regionMeta = [
-                    '1'              => ['order' => 1, 'label' => 'Regional 1'],
-                    '2'              => ['order' => 2, 'label' => 'Regional 2'],
-                    '3'              => ['order' => 3, 'label' => 'Regional 3'],
-                    '4'              => ['order' => 4, 'label' => 'Regional 4'],
+                    '1'              => ['order' => 1, 'label' => 'R1'],
+                    '2'              => ['order' => 2, 'label' => 'R2'],
+                    '3'              => ['order' => 3, 'label' => 'R3'],
+                    '4'              => ['order' => 4, 'label' => 'R4'],
                     'CMA BARAT'      => ['order' => 5, 'label' => 'CMA BARAT'],
                     'CMA TIMUR'      => ['order' => 6, 'label' => 'CMA TIMUR'],
                     'OTC BARAT'      => ['order' => 7, 'label' => 'OTC BARAT'],
@@ -1014,11 +1015,37 @@ class SelloutQueryService
                     ->values()
                     ->all();
 
+                $prodQuery = MPart::select('pt_ph as value', 'pt_desc as label')
+                    ->whereNotNull('pt_ph')
+                    ->where('pt_ph', '!=', '');
+
+                if ($isPmRole && !empty($roots)) {
+                    $pmProds = DB::connection(self::CONN_DWH)
+                        ->table('crm_mst_products')
+                        ->whereIn('id_coverage', $roots)
+                        ->whereNull('deleted_at')
+                        ->pluck('pt_ph')
+                        ->filter()
+                        ->unique()
+                        ->all();
+
+                    $prodQuery->whereIn('pt_ph', !empty($pmProds) ? $pmProds : ['__none__']);
+                }
+
+                $products = $prodQuery
+                    ->groupBy('pt_ph', 'pt_desc')
+                    ->orderBy('label')
+                    ->get()
+                    ->map(fn($p) => ['value' => (string) $p->value, 'label' => (string) $p->label])
+                    ->values()
+                    ->all();
+
                 return [
                     'divisis'   => $divisis,
                     'regions'   => $regions,
                     'pms'       => $pms,
                     'employees' => $employees,
+                    'products'  => $products,
                 ];
             }
         );
@@ -1027,7 +1054,7 @@ class SelloutQueryService
     /**
      * Perluas kode region agar cocok antara crm_sellout_summary.regional ('1') dan crm_top_marketing.region ('R1'/'1').
      */
-    private function expandRegionValues(array $regions): array
+    public function expandRegionValues(array $regions): array
     {
         $aliasMap = [
             '1'              => ['1', 'R1'],
@@ -1045,7 +1072,7 @@ class SelloutQueryService
         $expanded = [];
         foreach ($regions as $region) {
             $norm = strtoupper(trim((string) $region));
-            if ($norm === '') {
+            if ($norm === '' || $norm === 'ALL') {
                 continue;
             }
             if (isset($aliasMap[$norm])) {
@@ -1328,7 +1355,7 @@ class SelloutQueryService
             'CMA TIMUR' => ['keys' => ['CMA TIMUR'], 'coverage_id' => '1.2', 'label' => 'CMA TIMUR', 'desc' => 'CMA Timur'],
             'OTC BARAT' => ['keys' => ['OTC BARAT'], 'coverage_id' => '1.4', 'label' => 'OTC BARAT', 'desc' => 'OTC Barat'],
             'OTC TIMUR' => ['keys' => ['OTC TIMUR'], 'coverage_id' => '1.4', 'label' => 'OTC TIMUR', 'desc' => 'OTC Timur'],
-            'MODERN OUTLET' => ['keys' => ['MODERN CHANNEL', 'MODERN OUTLET', 'MMR'], 'coverage_id' => '1.3', 'label' => 'MODERN OUTLET', 'desc' => 'Modern Outlet'],
+            'MODERN CHANNEL' => ['keys' => ['MODERN CHANNEL', 'MODERN OUTLET', 'MMR'], 'coverage_id' => '1.3', 'label' => 'MODERN CHANNEL', 'desc' => 'Modern Channel'],
         ];
 
         [$start, $end] = $this->normalizeDateRange([$request->startDate(), $request->endDate()]);
