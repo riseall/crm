@@ -63,6 +63,8 @@ Route::middleware('auth')->group(function () {
     // Performance Outlet (Not part of Data Master, accessible by Direksi)
     Route::prefix('outlet')->name('outlet.')->group(function () {
         Route::get('/history', [OutletPerformanceController::class, 'index'])->name('history');
+        Route::get('/history/summary', [OutletPerformanceController::class, 'summary'])->name('history.summary');
+        Route::get('/history/class-data', [OutletPerformanceController::class, 'classData'])->name('history.class_data');
         Route::get('/history/data', [OutletPerformanceController::class, 'data'])->name('history.data');
     });
 
