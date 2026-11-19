@@ -179,6 +179,33 @@
     border-bottom: 1px solid #eef2f7 !important;
 }
 
+.visit-popup-doctor-list {
+    max-height: 120px;
+    overflow-y: auto;
+    padding-right: 4px;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 #f1f5f9;
+}
+
+.visit-popup-doctor-list::-webkit-scrollbar {
+    width: 6px;
+    display: block;
+}
+
+.visit-popup-doctor-list::-webkit-scrollbar-track {
+    background: #f1f5f9;
+    border-radius: 4px;
+}
+
+.visit-popup-doctor-list::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 4px;
+}
+
+.visit-popup-doctor-list::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+}
+
 /* ===== Modern Modal Detail Styling ===== */
 #modalVisitDetail .modal-content {
     border-radius: 16px;

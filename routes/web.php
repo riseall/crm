@@ -178,6 +178,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/data', [VisitController::class, 'getVisitData'])->name('data');
         Route::get('/data-by-sales', [VisitController::class, 'getVisitDataBySales'])->name('data-by-sales');
         Route::get('/detail-doctors', [VisitController::class, 'getDoctorVisitDetails'])->name('detail-doctors');
+        Route::get('/outlet-lookup', [VisitController::class, 'getOutletLookup'])->name('outlet-lookup');
     });
 
     Route::post('/notifications/coverage/read', function () {

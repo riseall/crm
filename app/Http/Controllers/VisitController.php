@@ -120,6 +120,62 @@ class VisitController extends Controller
     }
 
     /**
+     * Endpoint Lookup Outlet (Select2 AJAX Search)
+     * Mencari outlet dari crm_mst_cust berdasarkan nama atau kode lokasi
+     */
+    public function getOutletLookup(Request $request)
+    {
+        $q = trim((string) $request->input('q', ''));
+
+        try {
+            $query = DB::connection('db_dwh')
+                ->table('crm_mst_cust')
+                ->whereNotNull('nama_outlet')
+                ->where('nama_outlet', '!=', '');
+
+            if ($q !== '') {
+                $query->where(function ($sub) use ($q) {
+                    $sub->where('nama_outlet', 'like', '%' . $q . '%')
+                        ->orWhere('id_konversi', 'like', '%' . $q . '%');
+                });
+            }
+
+            $outlets = $query->select('id_konversi as id', 'nama_outlet as text')
+                ->orderBy('nama_outlet')
+                ->limit(30)
+                ->get();
+
+            $results = [];
+            if ($q === '') {
+                $results[] = [
+                    'id'   => '',
+                    'text' => 'All'
+                ];
+            }
+
+            foreach ($outlets as $out) {
+                $results[] = [
+                    'id'   => (string) $out->id,
+                    'text' => (string) $out->text,
+                ];
+            }
+
+            return response()->json([
+                'status'  => 'success',
+                'results' => $results,
+            ]);
+        } catch (\Exception $e) {
+            Log::warning('Error in getOutletLookup: ' . $e->getMessage());
+            return response()->json([
+                'status'  => 'error',
+                'results' => [
+                    ['id' => '', 'text' => 'All']
+                ]
+            ]);
+        }
+    }
+
+    /**
      * Endpoint Data Rincian Dokter/User yang dikunjungi di suatu Outlet (Lazy-Loaded via AJAX)
      */
     public function getDoctorVisitDetails(Request $request)
@@ -144,9 +200,21 @@ class VisitController extends Controller
                     ->where('visit_status', 'VISITED');
 
                 if (!empty($employee) && $employee !== 'All') {
-                    $cleanNik = ltrim($employee, '0');
-                    if (is_numeric($cleanNik) || preg_match('/^[0-9A-Za-z]+$/', $employee)) {
-                        $query->whereIn('pic_nik', array_unique([$employee, $cleanNik]));
+                    $empArr = array_filter((array) $employee, function ($e) {
+                        return !empty($e) && $e !== 'All';
+                    });
+                    if (!empty($empArr)) {
+                        $cleanNiks = [];
+                        foreach ($empArr as $emp) {
+                            $cleanNik = ltrim($emp, '0');
+                            if (is_numeric($cleanNik) || preg_match('/^[0-9A-Za-z]+$/', $emp)) {
+                                $cleanNiks[] = $emp;
+                                $cleanNiks[] = $cleanNik;
+                            }
+                        }
+                        if (!empty($cleanNiks)) {
+                            $query->whereIn('pic_nik', array_unique($cleanNiks));
+                        }
                     }
                 }
 
@@ -213,10 +281,10 @@ class VisitController extends Controller
         $cacheParams = md5(implode('|', [
             $startDate,
             $endDate,
-            $divisi ?? '',
-            $level ?? '',
-            $employee ?? '',
-            $outlet ?? ''
+            is_array($divisi) ? implode(',', $divisi) : ($divisi ?? ''),
+            is_array($level) ? implode(',', $level) : ($level ?? ''),
+            is_array($employee) ? implode(',', $employee) : ($employee ?? ''),
+            is_array($outlet) ? implode(',', $outlet) : ($outlet ?? '')
         ]));
         $cacheKey = 'visit_realization_v1_' . $cacheParams;
         $ttl = 600; // 10 menit
@@ -241,29 +309,74 @@ class VisitController extends Controller
                     $q->whereNull('outlet_name')->orWhere('outlet_name', 'not like', 'PHAPROS%');
                 });
 
-                // Filter Level
+                // Filter Level (Mendukung multiple/array atau string)
                 if (!empty($level) && $level !== 'All') {
-                    $this->applyLevelFilter($query, $level);
-                }
-
-                // Filter Divisi
-                if (!empty($divisi) && $divisi !== 'All') {
-                    $query->where('pilar_name', 'like', '%' . $divisi . '%');
-                }
-
-                // Filter Employee (NIK atau Nama)
-                if (!empty($employee) && $employee !== 'All') {
-                    $cleanNik = ltrim($employee, '0');
-                    if (is_numeric($cleanNik) || preg_match('/^[0-9A-Za-z]+$/', $employee)) {
-                        $query->whereIn('pic_nik', array_unique([$employee, $cleanNik]));
-                    } else {
-                        $query->where('pic_nama', 'like', '%' . $employee . '%');
+                    $levelArr = array_filter((array) $level, function ($l) {
+                        return !empty($l) && $l !== 'All';
+                    });
+                    if (!empty($levelArr)) {
+                        $query->where(function ($q) use ($levelArr) {
+                            foreach ($levelArr as $lvl) {
+                                $q->orWhere(function ($sub) use ($lvl) {
+                                    $this->applyLevelFilter($sub, $lvl);
+                                });
+                            }
+                        });
                     }
                 }
 
-                // Filter Outlet (Kode atau Nama)
+                // Filter Divisi (Mendukung multiple/array atau string)
+                if (!empty($divisi) && $divisi !== 'All') {
+                    $divArr = array_filter((array) $divisi, function ($d) {
+                        return !empty($d) && $d !== 'All';
+                    });
+                    if (!empty($divArr)) {
+                        $query->where(function ($q) use ($divArr) {
+                            foreach ($divArr as $d) {
+                                $q->orWhere('pilar_name', 'like', '%' . $d . '%');
+                            }
+                        });
+                    }
+                }
+
+                // Filter Employee (Mendukung multiple/array atau string)
+                if (!empty($employee) && $employee !== 'All') {
+                    $empArr = array_filter((array) $employee, function ($e) {
+                        return !empty($e) && $e !== 'All';
+                    });
+                    if (!empty($empArr)) {
+                        $niks = [];
+                        $names = [];
+                        foreach ($empArr as $emp) {
+                            $cleanNik = ltrim($emp, '0');
+                            if (is_numeric($cleanNik) || preg_match('/^[0-9A-Za-z]+$/', $emp)) {
+                                $niks[] = $emp;
+                                $niks[] = $cleanNik;
+                            } else {
+                                $names[] = $emp;
+                            }
+                        }
+                        $query->where(function ($q) use ($niks, $names) {
+                            if (!empty($niks)) {
+                                $q->whereIn('pic_nik', array_unique($niks));
+                            }
+                            if (!empty($names)) {
+                                foreach ($names as $nm) {
+                                    $q->orWhere('pic_nama', 'like', '%' . $nm . '%');
+                                }
+                            }
+                        });
+                    }
+                }
+
+                // Filter Outlet (Mendukung multiple/array atau string)
                 if (!empty($outlet) && $outlet !== 'All') {
-                    $query->where('location_code', $outlet);
+                    $outArr = array_filter((array) $outlet, function ($o) {
+                        return !empty($o) && $o !== 'All';
+                    });
+                    if (!empty($outArr)) {
+                        $query->whereIn('location_code', $outArr);
+                    }
                 }
 
                 $columns = [
@@ -511,7 +624,7 @@ class VisitController extends Controller
             $emp = !empty($row->pic_nama) ? trim($row->pic_nama) : ($row->pic_nik ?? 'Sales Force');
             $outlet = !empty($row->location_name) ? trim($row->location_name) : ($row->outlet_name ?? 'Outlet');
             $locCode = $row->location_code ? trim((string)$row->location_code) : null;
-            $key = $emp . '||' . $outlet;
+            $key = $emp . '||' . ($locCode ?: $outlet);
 
             if (!empty($row->pic_nik)) {
                 $allFfNiks[$row->pic_nik] = true;

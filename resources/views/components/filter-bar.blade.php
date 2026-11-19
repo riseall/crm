@@ -8,19 +8,23 @@
     'pilars' => [],
     'distributors' => ['KFTD', 'AAM', 'METD'],
     'divisis' => [],
+    'levels' => [],
     'regions' => [],
     'segments' => [],
     'kotas' => [],
     'products' => [],
     'pms' => [],
     'employees' => [],
+    'outlets' => [],
     'selectedMonth' => null,
     'selectedYear' => null,
+    'selectedEmployee' => null,
     'showBulan' => false,
     'showTahun' => false,
     'showPilar' => true,
     'showDistributor' => false,
     'showDivisi' => false,
+    'showLevel' => false,
     'showRegion' => false,
     'showSegment' => false,
     'showKota' => false,
@@ -42,6 +46,7 @@
     'idPilar' => 'filter_pilar',
     'idDistributor' => 'filter_distributor',
     'idDivisi' => 'filter_divisi',
+    'idLevel' => 'filter_level',
     'idRegion' => 'filter_region',
     'idSegment' => 'filter_segment',
     'idKota' => 'filter_kota',
@@ -75,8 +80,8 @@
             return ['value' => (string) $val, 'label' => (string) $lbl];
         }
         if (is_object($item)) {
-            $val = $item->value ?? ($item->id ?? ($item->code ?? ''));
-            $lbl = $item->label ?? ($item->text ?? ($item->name ?? ($item->desc ?? $val)));
+            $val = $item->value ?? ($item->nik ?? ($item->id_konversi ?? ($item->id ?? ($item->code ?? ''))));
+            $lbl = $item->label ?? ($item->name ?? ($item->nama_outlet ?? ($item->text ?? ($item->desc ?? $val))));
             return ['value' => (string) $val, 'label' => (string) $lbl];
         }
         return ['value' => (string) $item, 'label' => (string) $item];
@@ -141,9 +146,24 @@
                         <select id="{{ $idDivisi }}" class="form-control selectpicker" data-width="100%"
                             data-display="static" multiple data-actions-box="true" data-selected-text-format="count > 1"
                             data-none-selected-text="All" data-select-all-text="Semua" data-deselect-all-text="Reset"
-                            data-count-selected-text="{0} terpilih">
+                            data-count-selected-text="{0} terpilih" data-size="8">
                             @foreach ($divisis as $div)
                                 @php $opt = $normalizeFilterOption($div); @endphp
+                                <option value="{{ $opt['value'] }}">{{ $opt['label'] }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                @endif
+
+                @if ($showLevel)
+                    <div class="filter-tile filter-tile-level">
+                        <span class="filter-tile-label">Level</span>
+                        <select id="{{ $idLevel }}" class="form-control selectpicker" data-width="100%"
+                            data-display="static" multiple data-actions-box="true" data-selected-text-format="count > 1"
+                            data-none-selected-text="All" data-select-all-text="Semua" data-deselect-all-text="Reset"
+                            data-count-selected-text="{0} terpilih" data-size="8">
+                            @foreach ($levels as $lvl)
+                                @php $opt = $normalizeFilterOption($lvl); @endphp
                                 <option value="{{ $opt['value'] }}">{{ $opt['label'] }}</option>
                             @endforeach
                         </select>
@@ -237,17 +257,18 @@
                             data-selected-text-format="count > 1" data-none-selected-text="All"
                             data-select-all-text="Semua" data-deselect-all-text="Reset"
                             data-count-selected-text="{0} terpilih" data-size="8">
-                            {{-- @if (!empty($products)) --}}
                             @foreach ($products as $prod)
                                 @php $opt = $normalizeFilterOption($prod); @endphp
                                 <option value="{{ $opt['value'] }}">{{ $opt['label'] }}</option>
                             @endforeach
-                            {{-- @endif --}}
                         </select>
                     </div>
                 @endif
 
                 @if ($showEmployee)
+                    @php
+                        $activeEmployees = collect((array) $selectedEmployee)->map(fn($e) => (string) $e)->all();
+                    @endphp
                     <div class="filter-tile filter-tile-employee">
                         <span class="filter-tile-label">Employee</span>
                         <select id="{{ $idEmployee }}" class="form-control selectpicker" data-width="100%"
@@ -257,7 +278,10 @@
                             data-count-selected-text="{0} terpilih" data-size="8">
                             @foreach ($employees as $emp)
                                 @php $opt = $normalizeFilterOption($emp); @endphp
-                                <option value="{{ $opt['value'] }}">{{ $opt['label'] }}</option>
+                                <option value="{{ $opt['value'] }}"
+                                    {{ in_array((string) $opt['value'], $activeEmployees, true) ? 'selected' : '' }}>
+                                    {{ $opt['label'] }}
+                                </option>
                             @endforeach
                         </select>
                     </div>
@@ -307,11 +331,16 @@
                 @endif
 
                 @if ($showOutlet)
-                    <div class="filter-tile">
+                    <div class="filter-tile filter-tile-outlet">
                         <span class="filter-tile-label">Outlet</span>
-                        <select id="{{ $idOutlet }}" class="form-control selectpicker" data-width="100%"
-                            data-display="static" data-live-search="true" data-none-selected-text="All">
+                        <select id="{{ $idOutlet }}" class="form-control select2-outlet" data-width="100%">
                             <option value="">All</option>
+                            @if (!empty($outlets) && count($outlets) > 0)
+                                @foreach ($outlets as $out)
+                                    @php $opt = $normalizeFilterOption($out); @endphp
+                                    <option value="{{ $opt['value'] }}">{{ $opt['label'] }}</option>
+                                @endforeach
+                            @endif
                         </select>
                     </div>
                 @endif
@@ -360,7 +389,8 @@
 
                             const tileRect = tile.getBoundingClientRect();
                             const containerRect = inlineContainer.getBoundingClientRect();
-                            const targetWidth = Math.min(Math.max(tileRect.width, 200), window.innerWidth -
+                            const minW = (tile.classList.contains('filter-tile-outlet') || tile.classList.contains('filter-tile-product')) ? 300 : 200;
+                            const targetWidth = Math.min(Math.max(tileRect.width, minW), window.innerWidth -
                                 16);
                             const idealLeft = tileRect.left + (tileRect.width - targetWidth) / 2;
                             const clampedLeft = Math.max(8, Math.min(idealLeft, window.innerWidth -
@@ -581,6 +611,17 @@
                 position: static !important;
             }
 
+            /* Cegah native <select> menangkap klik mouse di sisi kanan tile */
+            .filter-bar-responsive .filter-tile .bootstrap-select>select,
+            .filter-bar-responsive .filter-item .bootstrap-select>select {
+                position: absolute !important;
+                width: 0 !important;
+                height: 0 !important;
+                opacity: 0 !important;
+                pointer-events: none !important;
+                clip: rect(0, 0, 0, 0) !important;
+            }
+
             .filter-bar-responsive .filter-tile .bootstrap-select>.btn,
             .filter-bar-responsive .filter-item .bootstrap-select>.btn {
                 padding: 0 2px 0 0 !important;
@@ -617,7 +658,65 @@
             }
 
             /* Select2 inside filter-tile */
-            .filter-bar-responsive .filter-tile .select2-container--default .select2-selection--single,
+            .filter-bar-responsive .filter-tile .select2-container--default .select2-selection--single {
+                border: none !important;
+                background: transparent !important;
+                min-height: 20px !important;
+                height: 20px !important;
+                padding: 0 !important;
+                line-height: 20px !important;
+                overflow: hidden !important;
+                display: flex !important;
+                align-items: center !important;
+                position: relative !important;
+                cursor: pointer !important;
+            }
+
+            .filter-bar-responsive .filter-tile .select2-container--default .select2-selection--single .select2-selection__rendered {
+                padding: 0 16px 0 0 !important;
+                line-height: 20px !important;
+                font-size: 0.74rem !important;
+                font-weight: 600 !important;
+                color: #181C32 !important;
+                overflow: hidden !important;
+                text-overflow: ellipsis !important;
+                white-space: nowrap !important;
+                width: 100% !important;
+                display: block !important;
+            }
+
+            .filter-bar-responsive .filter-tile .select2-container--default .select2-selection--single .select2-selection__placeholder {
+                color: #181C32 !important;
+                font-weight: 600 !important;
+            }
+
+            .filter-bar-responsive .filter-tile .select2-container--default .select2-selection--single .select2-selection__arrow {
+                position: absolute !important;
+                right: 0 !important;
+                top: 0 !important;
+                height: 20px !important;
+                width: 14px !important;
+                display: flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                margin: 0 !important;
+            }
+
+            .filter-bar-responsive .filter-tile .select2-container--default .select2-selection--single .select2-selection__clear {
+                position: absolute !important;
+                right: 14px !important;
+                top: 0 !important;
+                height: 20px !important;
+                line-height: 18px !important;
+                font-size: 0.85rem !important;
+                color: #B5B5C3 !important;
+                font-weight: 700 !important;
+            }
+
+            .filter-bar-responsive .filter-tile .select2-container--default .select2-selection--single .select2-selection__clear:hover {
+                color: #F64E60 !important;
+            }
+
             .filter-bar-responsive .filter-tile .select2-container--default .select2-selection--multiple,
             .filter-bar-responsive .filter-item .select2-container--default .select2-selection--multiple {
                 border: none !important;
@@ -627,14 +726,6 @@
                 padding: 0 !important;
                 line-height: 20px !important;
                 overflow: hidden !important;
-            }
-
-            .filter-bar-responsive .filter-tile .select2-container--default .select2-selection--single .select2-selection__rendered {
-                padding: 0 !important;
-                line-height: 20px !important;
-                font-size: 0.74rem !important;
-                font-weight: 600 !important;
-                color: #181C32 !important;
             }
 
             .filter-bar-responsive .filter-tile .select2-container--default .select2-selection--multiple .select2-selection__rendered,
@@ -775,6 +866,28 @@
 
             .select2-dropdown.filter-tile-select2-dropdown .select2-results__options {
                 overflow-x: hidden !important;
+                overflow-y: auto !important;
+                scrollbar-width: thin !important;
+                scrollbar-color: #cbd5e1 #f1f5f9 !important;
+            }
+
+            .select2-dropdown.filter-tile-select2-dropdown .select2-results__options::-webkit-scrollbar {
+                width: 6px !important;
+                display: block !important;
+            }
+
+            .select2-dropdown.filter-tile-select2-dropdown .select2-results__options::-webkit-scrollbar-track {
+                background: #f1f5f9 !important;
+                border-radius: 4px !important;
+            }
+
+            .select2-dropdown.filter-tile-select2-dropdown .select2-results__options::-webkit-scrollbar-thumb {
+                background: #cbd5e1 !important;
+                border-radius: 4px !important;
+            }
+
+            .select2-dropdown.filter-tile-select2-dropdown .select2-results__options::-webkit-scrollbar-thumb:hover {
+                background: #94a3b8 !important;
             }
 
             .select2-results__option {
@@ -792,14 +905,27 @@
 
             .select2-search--dropdown {
                 padding: 4px 6px !important;
+                background-color: #F8FAFC !important;
+                border-bottom: 1px solid #E2E8F0 !important;
             }
 
             .select2-search--dropdown .select2-search__field {
-                padding: 2px 6px !important;
+                padding: 2px 8px !important;
                 font-size: 0.72rem !important;
+                font-weight: 500 !important;
+                color: #181C32 !important;
                 height: 26px !important;
+                min-height: 26px !important;
                 border-radius: 4px !important;
-                border-color: #E4E6EF !important;
+                border: 1px solid #E4E6EF !important;
+                background: #FFFFFF !important;
+                box-shadow: none !important;
+                width: 100% !important;
+            }
+
+            .select2-search--dropdown .select2-search__field:focus {
+                border-color: #6993FF !important;
+                outline: none !important;
             }
 
             /* Bootstrap Selectpicker Popup & Action Buttons */
@@ -835,6 +961,38 @@
 
             .bootstrap-select .dropdown-menu.inner {
                 padding: 2px 0 !important;
+                overflow: visible !important;
+                scrollbar-width: none !important;
+            }
+
+            .bootstrap-select .dropdown-menu.inner::-webkit-scrollbar {
+                display: none !important;
+                width: 0 !important;
+                height: 0 !important;
+            }
+
+            .bootstrap-select div.inner {
+                overflow-y: auto !important;
+                scrollbar-width: thin !important;
+                scrollbar-color: #cbd5e1 #f1f5f9 !important;
+            }
+
+            .bootstrap-select div.inner::-webkit-scrollbar {
+                width: 6px !important;
+            }
+
+            .bootstrap-select div.inner::-webkit-scrollbar-track {
+                background: #f1f5f9 !important;
+                border-radius: 4px !important;
+            }
+
+            .bootstrap-select div.inner::-webkit-scrollbar-thumb {
+                background: #cbd5e1 !important;
+                border-radius: 4px !important;
+            }
+
+            .bootstrap-select div.inner::-webkit-scrollbar-thumb:hover {
+                background: #94a3b8 !important;
             }
 
             .bootstrap-select .dropdown-menu li a {
@@ -844,9 +1002,28 @@
                 color: #3F4254 !important;
             }
 
+            .bootstrap-select .dropdown-menu li a .text {
+                color: #3F4254 !important;
+            }
+
             .bootstrap-select .dropdown-menu li a:hover,
-            .bootstrap-select .dropdown-menu li.active a {
+            .bootstrap-select .dropdown-menu li.active a,
+            .bootstrap-select .dropdown-menu.inner>li.active>a,
+            .bootstrap-select .dropdown-menu.inner>li.active:not(.selected)>a {
                 background-color: #F3F6F9 !important;
+                color: #3699FF !important;
+            }
+
+            .bootstrap-select .dropdown-menu li a:hover .text,
+            .bootstrap-select .dropdown-menu li.active a .text,
+            .bootstrap-select .dropdown-menu.inner>li.active>a .text,
+            .bootstrap-select .dropdown-menu.inner>li.active:not(.selected)>a .text {
+                color: #3699FF !important;
+                font-weight: 600 !important;
+            }
+
+            .bootstrap-select .dropdown-menu.inner>li.active:not(.selected)>a .check-mark,
+            .bootstrap-select .dropdown-menu.inner>li.active:not(.selected)>a .bs-icon {
                 color: #3699FF !important;
             }
 
@@ -875,19 +1052,21 @@
                 justify-content: center !important;
             }
 
-            /* Khusus dropdown Kota, Produk, PM & Employee yang membutuhkan dropdown lebih lebar dan wrap text */
+            /* Khusus dropdown Kota, Produk, PM, Employee & Outlet yang membutuhkan dropdown lebih lebar dan wrap text */
             .filter-bar-responsive .filter-tile-kota .bootstrap-select>.dropdown-menu,
             .filter-bar-responsive .filter-tile-pm .bootstrap-select>.dropdown-menu,
             .filter-bar-responsive .filter-tile-employee .bootstrap-select>.dropdown-menu,
-            .filter-bar-responsive .filter-tile-product .bootstrap-select>.dropdown-menu {
+            .filter-bar-responsive .filter-tile-product .bootstrap-select>.dropdown-menu,
+            .filter-bar-responsive .filter-tile-outlet .bootstrap-select>.dropdown-menu {
                 min-width: 240px !important;
-                max-width: 320px !important;
+                max-width: 340px !important;
             }
 
             .filter-bar-responsive .filter-tile-kota .bootstrap-select .dropdown-menu li a,
             .filter-bar-responsive .filter-tile-pm .bootstrap-select .dropdown-menu li a,
             .filter-bar-responsive .filter-tile-employee .bootstrap-select .dropdown-menu li a,
-            .filter-bar-responsive .filter-tile-product .bootstrap-select .dropdown-menu li a {
+            .filter-bar-responsive .filter-tile-product .bootstrap-select .dropdown-menu li a,
+            .filter-bar-responsive .filter-tile-outlet .bootstrap-select .dropdown-menu li a {
                 white-space: normal !important;
                 word-break: break-word !important;
                 padding: 4px 10px !important;
@@ -902,7 +1081,8 @@
             }
 
             .filter-bar-responsive .filter-tile .bs-searchbox .form-control,
-            .filter-bar-responsive .filter-item .bs-searchbox .form-control {
+            .filter-bar-responsive .filter-item .bs-searchbox .form-control,
+            .bootstrap-select .bs-searchbox .form-control {
                 height: 26px !important;
                 min-height: 26px !important;
                 border: 1px solid #E4E6EF !important;
@@ -910,8 +1090,8 @@
                 padding: 2px 8px !important;
                 background: #FFFFFF !important;
                 font-size: 0.72rem !important;
-                font-weight: 400 !important;
-                color: #3F4254 !important;
+                font-weight: 500 !important;
+                color: #181C32 !important;
                 line-height: 20px !important;
                 box-shadow: none !important;
             }

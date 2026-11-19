@@ -25,6 +25,31 @@
     <link rel="shortcut icon" href="{{ asset('images/logo/crm-favicon.png') }}" />
     <link href="{{ asset('css/datatables.bundle.css') }}" rel="stylesheet" type="text/css" />
     <style>
+        /* Global Custom Scrollbar (Always visible on laptops, trackpads, and Windows 10/11) */
+        ::-webkit-scrollbar {
+            width: 7px;
+            height: 7px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        * {
+            scrollbar-width: thin;
+            scrollbar-color: #cbd5e1 #f1f5f9;
+        }
+
         /* Keep page filter popups under fixed header (97) and aside (98), while keeping modal popups above .modal (1050) */
         .select2-dropdown,
         .daterangepicker,

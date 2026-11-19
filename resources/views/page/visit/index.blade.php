@@ -5,55 +5,6 @@
     <link rel="stylesheet" href="{{ asset('css/leaflet.css') }}" />
     <link rel="stylesheet" href="{{ asset('css/visit/index.css') }}?v={{ filemtime(public_path('css/visit/index.css')) }}" />
     <style>
-        .filter-card-custom {
-            border: none;
-            border-radius: var(--visit-radius, 12px);
-            background: #ffffff;
-            box-shadow: 0 2px 12px rgba(0, 0, 0, 0.05);
-        }
-
-        .filter-label-header {
-            font-size: 0.95rem;
-            font-weight: 800;
-            letter-spacing: 0.5px;
-            color: #1e1e2d;
-        }
-
-        .kpi-card {
-            border: none;
-            border-radius: 12px;
-            background: #ffffff;
-            box-shadow: 0 4px 18px rgba(0, 0, 0, 0.05);
-            transition: transform 0.2s ease, box-shadow 0.2s ease;
-            height: 100%;
-        }
-
-        .kpi-card:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 6px 22px rgba(0, 0, 0, 0.08);
-        }
-
-        .kpi-title {
-            font-size: 0.85rem;
-            font-weight: 700;
-            color: #5e6278;
-            margin-bottom: 8px;
-        }
-
-        .kpi-value {
-            font-size: 1.85rem;
-            font-weight: 800;
-            color: #181c32;
-            line-height: 1.2;
-        }
-
-        .kpi-subtitle {
-            font-size: 0.8rem;
-            font-weight: 600;
-            color: #7e8299;
-            margin-top: 6px;
-        }
-
         .table-child-row-wrapper {
             background-color: #f8f9fa;
             border-radius: 8px;
@@ -82,145 +33,42 @@
 @endpush
 
 @section('content')
-    {{-- Page Header --}}
-    <div class="d-flex align-items-center justify-content-between mb-4">
-        <div>
-            <h3 class="font-weight-bolder text-dark mb-1">KUNJUNGAN VS REALISASI</h3>
-            <span class="text-muted font-size-sm font-weight-bold">Monitoring sebaran kunjungan lapangan SFA dan realisasi
-                selling out</span>
-        </div>
-        @if (isset($anggota))
+    @if (isset($anggota))
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <span class="badge badge-light-primary px-3 py-2 font-weight-bolder">
+                <i class="fas fa-user mr-1"></i> Sales: {{ $anggota->name }} ({{ $anggota->nik }})
+            </span>
             <a href="{{ route('visits.index') }}" class="btn btn-sm btn-light-primary font-weight-bolder">
                 <i class="fas fa-globe-asia mr-1"></i> Lihat Data Nasional
             </a>
-        @endif
-    </div>
-
-    {{-- Filter Bar --}}
-    <div class="card filter-card-custom mb-5">
-        <div class="card-body p-4">
-            <form id="formVisitFilter" class="row align-items-end">
-                {{-- Periode: Date Range --}}
-                <div class="col-12 col-md-4 col-xl-3 mb-3">
-                    <label class="font-size-xs font-weight-bolder text-dark mb-1 d-block">
-                        <i class="far fa-calendar-alt text-primary mr-1"></i> Periode (MTD / Range)
-                    </label>
-                    <div class="input-group input-group-sm">
-                        <input type="date" id="filter_start_date" class="form-control form-control-sm bg-light"
-                            value="{{ $defaultStartDate ?? date('Y-m-01') }}">
-                        <div class="input-group-prepend input-group-append">
-                            <span class="input-group-text bg-white px-2">s/d</span>
-                        </div>
-                        <input type="date" id="filter_end_date" class="form-control form-control-sm bg-light"
-                            value="{{ $defaultEndDate ?? date('Y-m-d') }}">
-                    </div>
-                </div>
-
-                {{-- Divisi --}}
-                <div class="col-6 col-md-2 col-xl-2 mb-3">
-                    <label class="font-size-xs font-weight-bolder text-dark mb-1 d-block">Divisi</label>
-                    <select id="filter_divisi" class="form-control form-control-sm selectpicker" data-live-search="true"
-                        title="All">
-                        <option value="All" selected>All</option>
-                        @foreach ($divisis as $div)
-                            <option value="{{ $div }}">{{ $div }}</option>
-                        @endforeach
-                    </select>
-                </div>
-
-                {{-- Level --}}
-                <div class="col-6 col-md-2 col-xl-2 mb-3">
-                    <label class="font-size-xs font-weight-bolder text-dark mb-1 d-block">Level</label>
-                    <select id="filter_level" class="form-control form-control-sm selectpicker" data-live-search="true"
-                        title="All">
-                        <option value="All" selected>All</option>
-                        @foreach ($levels as $lvl)
-                            <option value="{{ $lvl }}">{{ $lvl }}</option>
-                        @endforeach
-                    </select>
-                </div>
-
-                {{-- Employee --}}
-                <div class="col-6 col-md-2 col-xl-2 mb-3">
-                    <label class="font-size-xs font-weight-bolder text-dark mb-1 d-block">Employee</label>
-                    <select id="filter_employee" class="form-control form-control-sm selectpicker" data-live-search="true"
-                        title="All">
-                        <option value="All" selected>All</option>
-                        @foreach ($employees as $emp)
-                            <option value="{{ $emp->nik }}"
-                                {{ isset($initialNik) && $initialNik == $emp->nik ? 'selected' : '' }}>
-                                {{ $emp->name }}
-                            </option>
-                        @endforeach
-                    </select>
-                </div>
-
-                {{-- Outlet --}}
-                <div class="col-6 col-md-2 col-xl-2 mb-3">
-                    <label class="font-size-xs font-weight-bolder text-dark mb-1 d-block">Outlet</label>
-                    <select id="filter_outlet" class="form-control form-control-sm selectpicker" data-live-search="true"
-                        title="All">
-                        <option value="All" selected>All</option>
-                        @foreach ($outlets as $out)
-                            <option value="{{ $out->id_konversi }}">{{ $out->nama_outlet }}</option>
-                        @endforeach
-                    </select>
-                </div>
-
-                {{-- Actions --}}
-                <div class="col-12 col-xl-auto mb-3 text-right">
-                    <button type="button" id="btnFilterVisit" class="btn btn-sm btn-primary font-weight-bolder px-4 mr-1">
-                        <i class="fas fa-filter icon-sm"></i> Terapkan
-                    </button>
-                    <button type="button" id="btnResetVisit" class="btn btn-sm btn-light-danger font-weight-bolder px-3">
-                        <i class="fas fa-undo icon-sm"></i> Reset
-                    </button>
-                </div>
-            </form>
         </div>
-    </div>
+    @endif
 
-    {{-- Summary Cards (Gambar 1: 3 Cards) --}}
+    {{-- Filter Bar Component (Menggunakan Filter Bawaan Komponen) --}}
+    <x-filter-bar title="Kunjungan VS Realisasi"
+        subtitle="Monitoring sebaran kunjungan lapangan SFA dan realisasi selling out" icon="fa-hospital-user"
+        :show-pilar="false" :show-period="true" id-start-date="filter_start_date" id-end-date="filter_end_date"
+        :selected-start-date="$defaultStartDate" :selected-end-date="$defaultEndDate" :show-divisi="true" :divisis="$divisis" :show-level="true" :levels="$levels"
+        :show-employee="true" :employees="$employees" :selected-employee="$initialNik ?? null" :show-outlet="true" :outlets="$outlets"
+        id-outlet="filter_outlet" :show-reset="true" id-apply="btnFilterVisit" id-reset="btnResetVisit" />
+
+    {{-- Summary KPI Cards via <x-stat-card> Component --}}
     <div class="row mb-5">
-        <div class="col-lg-4 col-md-6 mb-3">
-            <div class="card kpi-card p-5">
-                <div class="d-flex align-items-center justify-content-between mb-2">
-                    <span class="kpi-title mb-0">Jumlah User yang Ter-kunjungi</span>
-                    <span class="symbol symbol-35 symbol-light-primary">
-                        <span class="symbol-label"><i class="fas fa-user-md text-primary"></i></span>
-                    </span>
-                </div>
-                <div class="kpi-value" id="card_user_terkunjungi">0</div>
-                <div class="kpi-subtitle">Dokter & Spesialis terdata di SFA</div>
-            </div>
+        <div class="col-lg-4 col-md-6 mb-3 mb-lg-0">
+            <x-stat-card title="Jumlah User yang Ter-kunjungi" value="0" value-id="card_user_terkunjungi"
+                subtitle="Dokter & Spesialis terdata di SFA" icon="fas fa-user-md" color="primary" />
         </div>
 
-        <div class="col-lg-4 col-md-6 mb-3">
-            <div class="card kpi-card p-5">
-                <div class="d-flex align-items-center justify-content-between mb-2">
-                    <span class="kpi-title mb-0">Total Realisasi</span>
-                    <span class="symbol symbol-35 symbol-light-success">
-                        <span class="symbol-label"><i class="fas fa-coins text-success"></i></span>
-                    </span>
-                </div>
-                <div class="kpi-value text-success" id="card_total_realisasi">Rp 0</div>
-                <div class="kpi-subtitle">Akumulasi Selling Out MTD / Periode</div>
-            </div>
+        <div class="col-lg-4 col-md-6 mb-3 mb-lg-0">
+            <x-stat-card title="Total Realisasi" value="Rp 0" value-id="card_total_realisasi" value-color="success"
+                subtitle="Akumulasi Selling Out MTD / Periode" icon="fas fa-coins" color="success" />
         </div>
 
-        <div class="col-lg-4 col-md-12 mb-3">
-            <div class="card kpi-card p-5">
-                <div class="d-flex align-items-center justify-content-between mb-2">
-                    <span class="kpi-title mb-0">Produktivitas per Level</span>
-                    <span class="symbol symbol-35 symbol-light-warning">
-                        <span class="symbol-label"><i class="fas fa-chart-line text-warning"></i></span>
-                    </span>
-                </div>
-                <div class="kpi-value text-warning" id="card_produktivitas_level">Rp 0</div>
-                <div class="kpi-subtitle" id="card_produktivitas_ff_container">
-                    Total per FF: <span id="card_produktivitas_ff" class="font-weight-bolder text-dark">Rp 0</span>
-                </div>
-            </div>
+        <div class="col-lg-4 col-md-12">
+            <x-stat-card title="Produktivitas per Level" value="Rp 0" value-id="card_produktivitas_level"
+                value-color="warning"
+                subtitle="Total per FF: <span id='card_produktivitas_ff' class='font-weight-bolder text-dark'>Rp 0</span>"
+                subtitle-id="card_produktivitas_ff_container" icon="fas fa-chart-line" color="warning" />
         </div>
     </div>
 
@@ -289,8 +137,7 @@
                 </div>
                 <div class="card-body pt-0">
                     <div class="table-responsive">
-                        <table class="table table-head-custom table-vertical-center table-hover text-nowrap"
-                            id="tblVisit">
+                        <table class="table table-head-custom table-vertical-center table-hover text-nowrap" id="tblVisit">
                             <thead>
                                 <tr>
                                     <th style="width: 40px;" class="text-center">No</th>
@@ -328,6 +175,9 @@
     <script src="{{ asset('js/datatables.bundle.js') }}"></script>
     <script src="{{ asset('js/leaflet.js') }}"></script>
     <script src="{{ asset('js/leaflet-heat.js') }}?v={{ filemtime(public_path('js/leaflet-heat.js')) }}"></script>
+    <script
+        src="{{ asset('js/dashboard/date-range-filter.js') }}?v={{ filemtime(public_path('js/dashboard/date-range-filter.js')) }}">
+    </script>
     <script>
         window.VisitPageConfig = {
             initialNik: @json($initialNik ?? ''),
@@ -335,7 +185,8 @@
             today: @json(date('Y-m-d')),
             routes: {
                 data: "{{ route('visits.data') }}",
-                detailDoctors: "{{ route('visits.detail-doctors') }}"
+                detailDoctors: "{{ route('visits.detail-doctors') }}",
+                outletLookup: "{{ route('visits.outlet-lookup') }}"
             }
         };
     </script>
