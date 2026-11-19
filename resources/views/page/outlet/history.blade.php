@@ -65,7 +65,7 @@
     {{-- 2 Tables Side-by-Side via <x-datatable-card> --}}
     <div class="row">
         {{-- Tabel Class Outlet --}}
-        <div class="col-12 col-xl-5 mb-5 mb-xl-0">
+        <div class="col-12 col-xl-4 mb-5 mb-xl-0">
             <x-datatable-card class="h-100 mb-0" title="Class Outlet" subtitle="Klasifikasi Outlet (Existing, NO, LO)"
                 table-id="tblClassOutlet" table-class="table table-separate table-head-custom table-checkable table-sm"
                 :load-assets="false">
@@ -77,12 +77,12 @@
                     </div>
                 </x-slot>
                 <th>Outlet</th>
-                <th class="text-center">Class Outlet</th>
+                {{-- <th class="text-center">Class Outlet</th> --}}
             </x-datatable-card>
         </div>
 
         {{-- Tabel OTR by Segment --}}
-        <div class="col-12 col-xl-7">
+        <div class="col-12 col-xl-8">
             <x-datatable-card class="h-100 mb-0" title="Tabel OTR" subtitle="Ringkasan OTR & Realisasi per Segment"
                 table-id="tblOtrSegment"
                 table-class="table table-separate table-head-custom table-checkable table-sm text-nowrap"

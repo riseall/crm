@@ -496,21 +496,21 @@ $(document).ready(function () {
                             return '<span class="font-weight-bold text-dark">' + (data || '-') + '</span>';
                         }
                     },
-                    {
-                        data: 'class_outlet',
-                        name: 'class_outlet',
-                        orderable: false,
-                        className: 'text-center',
-                        render: function (data) {
-                            if (data === 'NO') {
-                                return '<span class="badge badge-primary font-weight-bold px-3 py-1">NO</span>';
-                            }
-                            if (data === 'LO') {
-                                return '<span class="badge badge-danger font-weight-bold px-3 py-1">LO</span>';
-                            }
-                            return '<span class="badge badge-success font-weight-bold px-3 py-1">Existing</span>';
-                        }
-                    }
+                    // {
+                    //     data: 'class_outlet',
+                    //     name: 'class_outlet',
+                    //     orderable: false,
+                    //     className: 'text-center',
+                    //     render: function (data) {
+                    //         if (data === 'NO') {
+                    //             return '<span class="badge badge-primary font-weight-bold px-3 py-1">NO</span>';
+                    //         }
+                    //         if (data === 'LO') {
+                    //             return '<span class="badge badge-danger font-weight-bold px-3 py-1">LO</span>';
+                    //         }
+                    //         return '<span class="badge badge-success font-weight-bold px-3 py-1">Existing</span>';
+                    //     }
+                    // }
                 ]
             });
         }
