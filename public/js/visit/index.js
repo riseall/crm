@@ -192,8 +192,83 @@ $(document).ready(function() {
             }
         });
 
+        // Kontrol Fullscreen tepat di bawah tombol Zoom (+ / -)
+        const FullscreenControl = L.Control.extend({
+            options: { position: 'topleft' },
+            onAdd: function() {
+                const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control');
+                const btn = L.DomUtil.create('a', 'leaflet-control-fullscreen-btn', container);
+                btn.href = '#';
+                btn.title = 'Tampilan Layar Penuh (Fullscreen)';
+                btn.setAttribute('role', 'button');
+                btn.setAttribute('aria-label', 'Fullscreen');
+                btn.innerHTML = '<i class="fas fa-expand" id="iconMapFullscreen" style="line-height: inherit; color: #3F4254;"></i>';
+
+                L.DomEvent.disableClickPropagation(container);
+                L.DomEvent.on(btn, 'click', function(e) {
+                    L.DomEvent.stop(e);
+                    toggleMapFullscreen();
+                });
+
+                return container;
+            }
+        });
+        map.addControl(new FullscreenControl());
+
         setTimeout(() => map.invalidateSize(), 300);
     }
+
+    function isMapFullscreen() {
+        return !!(document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement);
+    }
+
+    function toggleMapFullscreen() {
+        const card = document.getElementById('cardVisitMap');
+        if (!card) return;
+
+        if (isMapFullscreen()) {
+            if (document.exitFullscreen) {
+                document.exitFullscreen();
+            } else if (document.webkitExitFullscreen) {
+                document.webkitExitFullscreen();
+            } else if (document.mozCancelFullScreen) {
+                document.mozCancelFullScreen();
+            } else if (document.msExitFullscreen) {
+                document.msExitFullscreen();
+            }
+        } else {
+            if (card.requestFullscreen) {
+                card.requestFullscreen();
+            } else if (card.webkitRequestFullscreen) {
+                card.webkitRequestFullscreen();
+            } else if (card.mozRequestFullScreen) {
+                card.mozRequestFullScreen();
+            } else if (card.msRequestFullscreen) {
+                card.msRequestFullscreen();
+            }
+        }
+    }
+
+    function updateFullscreenUI() {
+        const isFs = isMapFullscreen();
+        const icon = $('#iconMapFullscreen');
+        const btn = $('.leaflet-control-fullscreen-btn');
+        if (isFs) {
+            icon.removeClass('fa-expand').addClass('fa-compress');
+            btn.attr('title', 'Keluar Layar Penuh (Esc)');
+        } else {
+            icon.removeClass('fa-compress').addClass('fa-expand');
+            btn.attr('title', 'Tampilan Layar Penuh (Fullscreen)');
+        }
+        setTimeout(function() {
+            if (map) map.invalidateSize();
+        }, 150);
+    }
+
+    document.addEventListener('fullscreenchange', updateFullscreenUI);
+    document.addEventListener('webkitfullscreenchange', updateFullscreenUI);
+    document.addEventListener('mozfullscreenchange', updateFullscreenUI);
+    document.addEventListener('MSFullscreenChange', updateFullscreenUI);
 
     function initDatatable() {
         tblVisit = $('#tblVisit').DataTable({

@@ -75,7 +75,7 @@
     {{-- Map Section --}}
     <div class="row mb-5">
         <div class="col-12">
-            <div class="card card-custom">
+            <div class="card card-custom" id="cardVisitMap">
                 <div class="card-header border-0 pt-4 pb-3">
                     <h3 class="card-title align-items-start flex-column mb-0">
                         <span class="card-label font-weight-bolder text-dark font-size-h5">
