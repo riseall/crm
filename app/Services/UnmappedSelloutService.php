@@ -56,12 +56,12 @@ class UnmappedSelloutService
     }
 
     /**
-     * Total count of distinct unmapped master outlets.
+     * Total count of distinct unmapped master outlets (including name/segment variations).
      */
     public function getUnmappedMasterCount(): int
     {
         $stats = $this->getUnmappedMasterBaseQuery()
-            ->selectRaw('COUNT(DISTINCT CONCAT(COALESCE(so.dist, ""), "_", COALESCE(so.id_cbg, ""), "_", COALESCE(so.id_outlet, ""))) as total_count')
+            ->selectRaw('COUNT(DISTINCT CONCAT_WS("__", COALESCE(so.dist, ""), COALESCE(so.id_cbg, ""), COALESCE(so.id_outlet, ""), COALESCE(so.nama_outlet, ""), COALESCE(so.segment_dist, ""))) as total_count')
             ->first();
 
         return (int) ($stats->total_count ?? 0);
