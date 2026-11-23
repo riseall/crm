@@ -88,6 +88,17 @@
         }
 
         var labels = (chartData && chartData.labels) || [];
+        var hasSeriesB = Array.isArray(dataB) && dataB.length > 0;
+        var series = [{ name: seriesAName, data: dataA || [] }];
+        var colors = ['#5B7CFA'];
+        var strokeWidth = [2.5];
+
+        if (hasSeriesB) {
+            series.push({ name: seriesBName, data: dataB });
+            colors.push('#0A1D56');
+            strokeWidth.push(2.5);
+        }
+
         var options = {
             chart: {
                 type: 'line',
@@ -96,14 +107,11 @@
                 zoom: { enabled: false },
                 fontFamily: 'inherit',
             },
-            series: [
-                { name: seriesAName, data: dataA || [] },
-                { name: seriesBName, data: dataB || [] },
-            ],
-            colors: ['#5B7CFA', '#0A1D56'],
+            series: series,
+            colors: colors,
             stroke: {
                 curve: 'smooth',
-                width: [2.5, 2.5],
+                width: strokeWidth,
             },
             markers: {
                 size: labels.length > 15 ? 0 : 3.5,

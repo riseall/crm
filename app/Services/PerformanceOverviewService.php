@@ -235,15 +235,13 @@ class PerformanceOverviewService
             ->get()
             ->keyBy('tanggal');
 
-        $mtdTopTotal = array_sum($topMtdByPilar);
-
         return $this->assembleSalesSection(
             $ytdRealByPilar,
             $mtdRealByPilar,
             $topYtdByPilar,
             $topMtdByPilar,
             $this->buildMonthlyComparisonChart($realByMonth, $topMonthly, $year),
-            $this->buildDailyCumulativeChart($dailyRows, $mtdTopTotal, $mtdStart, $mtdEnd),
+            $this->buildDailyChart($dailyRows, $mtdStart, $mtdEnd),
             $filterPilars
         );
     }
@@ -535,30 +533,24 @@ class PerformanceOverviewService
         ];
     }
 
-    private function buildDailyCumulativeChart(Collection $dailyRows, float $topTarget, Carbon $start, Carbon $end): array
+    private function buildDailyChart(Collection $dailyRows, Carbon $start, Carbon $end): array
     {
         $labels = [];
         $realData = [];
-        $topData = [];
-        $today = Carbon::today();
-        $roundedTop = round($topTarget);
-        $runningTotal = 0.0;
 
         $period = CarbonPeriod::create($start->copy()->startOfDay(), $end->copy()->startOfDay());
         foreach ($period as $date) {
             $key = $date->toDateString();
             $daily = $dailyRows->has($key) ? (float) $dailyRows[$key]->total_netto : 0.0;
-            $runningTotal += $daily;
 
             $labels[] = $date->locale('id')->translatedFormat('d M');
-            $topData[] = $roundedTop;
-            $realData[] = $date->gt($today) ? null : round($runningTotal);
+            $realData[] = round($daily);
         }
 
         return [
             'labels'    => $labels,
             'realisasi' => $realData,
-            'top'       => $topData,
+            'top'       => [],
             'period'    => $start->locale('id')->translatedFormat('d M Y') . ' - ' . $end->locale('id')->translatedFormat('d M Y'),
         ];
     }
