@@ -14,6 +14,7 @@ use App\Http\Controllers\StockController;
 use App\Http\Controllers\TopMarketingController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\VisitController;
+use App\Http\Controllers\VisitDetailController;
 use App\Notifications\CoverageNeedsReplacementNotification;
 use Illuminate\Support\Facades\Route;
 
@@ -179,6 +180,12 @@ Route::middleware('auth')->group(function () {
         Route::get('/data-by-sales', [VisitController::class, 'getVisitDataBySales'])->name('data-by-sales');
         Route::get('/detail-doctors', [VisitController::class, 'getDoctorVisitDetails'])->name('detail-doctors');
         Route::get('/outlet-lookup', [VisitController::class, 'getOutletLookup'])->name('outlet-lookup');
+    });
+
+    // Monitoring Detail Kunjungan (Menu Baru)
+    Route::prefix('visit-details')->name('visit-details.')->group(function () {
+        Route::get('/', [VisitDetailController::class, 'index'])->name('index');
+        Route::get('/data', [VisitDetailController::class, 'getData'])->name('data');
     });
 
     Route::post('/notifications/coverage/read', function () {
