@@ -7,7 +7,8 @@
         id-apply="btnApply" :show-reset="true" id-reset="btnResetSellingIn">
         <div class="filter-item filter-item-product">
             <label class="font-size-xs font-weight-bolder text-dark-75 mb-1 d-block">Produk</label>
-            <select id="filterProduct" class="form-control form-control-sm select2-product" style="width: 100%;" multiple></select>
+            <select id="filterProduct" class="form-control form-control-sm select2-product" style="width: 100%;"
+                multiple></select>
         </div>
         <div class="filter-item">
             <label class="font-size-xs font-weight-bolder text-dark-75 mb-1 d-block">PM</label>
@@ -15,22 +16,22 @@
         </div>
     </x-filter-bar>
 
-    <div class="row mb-3">
-        <div class="col-lg-4 col-md-12 mb-3">
+    <div class="row mb-3 mb-md-4">
+        <div class="col-12 col-lg-4 mb-3 mb-lg-0">
             <x-stat-card title="Total Selling In" value="" valueId="kpiNetto" subtitle="-" subtitleId="kpiNettoSub"
                 subtitleColor="metric-growth" icon="fas fa-money-bill-wave" color="success" />
         </div>
-        <div class="col-lg-4 col-md-12 mb-3">
+        <div class="col-12 col-lg-4 mb-3 mb-lg-0">
             <x-stat-card title="Selling In YTD" value="" valueId="kpiYtd" subtitle="-" subtitleId="kpiYtdSub"
                 subtitleColor="metric-growth" icon="fas fa-calendar-check" color="primary" />
         </div>
-        <div class="col-lg-4 col-md-12 mb-3">
+        <div class="col-12 col-lg-4 mb-0">
             <x-stat-card title="Growth YTD" value="" valueId="kpiYtdGrowth" subtitle="-"
                 subtitleId="kpiYtdGrowthSub" subtitleColor="metric-growth" icon="fas fa-chart-line" color="warning" />
         </div>
     </div>
 
-    <div class="card card-custom mb-3">
+    <div class="card card-custom mb-3 mb-md-4">
         <div class="card-header">
             <div class="card-title">
                 <h3 class="card-label font-size-h5">Tren Selling In</h3>
@@ -47,8 +48,8 @@
         </div>
     </div>
 
-    <div class="row mb-3">
-        <div class="col-lg-4 col-md-12 mb-3">
+    <div class="row mb-3 mb-md-4">
+        <div class="col-12 col-lg-4 mb-3 mb-lg-0">
             <div class="card card-custom h-100">
                 <div class="card-header">
                     <div class="card-title">
@@ -64,7 +65,7 @@
             </div>
         </div>
 
-        <div class="col-lg-4 col-md-12 mb-3">
+        <div class="col-12 col-lg-4 mb-3 mb-lg-0">
             <div class="card card-custom h-100">
                 <div class="card-header">
                     <div class="card-title">
@@ -78,7 +79,7 @@
             </div>
         </div>
 
-        <div class="col-lg-4 col-md-12 mb-3">
+        <div class="col-12 col-lg-4 mb-0">
             <div class="card card-custom h-100">
                 <div class="card-header">
                     <div class="card-title">

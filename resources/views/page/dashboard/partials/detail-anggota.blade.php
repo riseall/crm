@@ -7,7 +7,7 @@
 
 
 @section('content')
-    <div class="d-flex align-items-center justify-content-between mb-5">
+    <div class="d-flex align-items-center justify-content-between mb-3 mb-md-4">
         <h3 class="font-weight-bolder text-dark mb-0">Halaman Detail Performa Anggota</h3>
         <div>
             <a href="{{ route('dashboard.index') }}" class="btn btn-light-danger font-weight-bolder mr-2">

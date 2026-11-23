@@ -11,19 +11,19 @@
         id-apply="btnApplyMonitoringFilter" id-reset="btnResetMonitoringFilter" />
 
     {{-- 2 KPI Cards using <x-stat-card> native theme --}}
-    <div class="row mb-5">
-        <div class="col-12 col-md-6 mb-4 mb-md-0">
+    <div class="row mb-3 mb-md-4">
+        <div class="col-12 col-md-6 mb-3 mb-md-0">
             <x-stat-card title="OUTLET TRANSAKSI YTD 2026" value="-" value-id="kpiOtrVal" subtitle="-"
                 subtitle-id="kpiOtrGrowth" icon="fas fa-store" color="primary" />
         </div>
-        <div class="col-12 col-md-6">
+        <div class="col-12 col-md-6 mb-0">
             <x-stat-card title="REALISASI YTD 2026" value="-" value-id="kpiRealVal" subtitle="-"
                 subtitle-id="kpiRealGrowth" icon="fas fa-coins" color="success" />
         </div>
     </div>
 
     {{-- Line Chart Time Series (Bulanan) --}}
-    <div class="card card-custom gutter-b mb-5">
+    <div class="card card-custom mb-3 mb-md-4">
         <div class="card-header border-0 pt-4 pb-0">
             <div class="card-title">
                 <h3 class="card-label font-weight-bolder text-dark font-size-h5">Outlet Transaksi</h3>
@@ -35,8 +35,8 @@
     </div>
 
     {{-- 2 Breakdown Charts Side-by-Side --}}
-    <div class="row mb-5">
-        <div class="col-12 col-lg-6 mb-4 mb-lg-0">
+    <div class="row mb-3 mb-md-4">
+        <div class="col-12 col-lg-6 mb-3 mb-lg-0">
             <div class="card card-custom gutter-b h-100 mb-0">
                 <div class="card-header border-0 pt-4 pb-0">
                     <div class="card-title">
@@ -48,7 +48,7 @@
                 </div>
             </div>
         </div>
-        <div class="col-12 col-lg-6">
+        <div class="col-12 col-lg-6 mb-0">
             <div class="card card-custom gutter-b h-100 mb-0">
                 <div class="card-header border-0 pt-4 pb-0">
                     <div class="card-title">
@@ -63,9 +63,9 @@
     </div>
 
     {{-- 2 Tables Side-by-Side via <x-datatable-card> --}}
-    <div class="row">
+    <div class="row mb-3 mb-md-4">
         {{-- Tabel Class Outlet --}}
-        <div class="col-12 col-xl-4 mb-5 mb-xl-0">
+        <div class="col-12 col-xl-4 mb-3 mb-xl-0">
             <x-datatable-card class="h-100 mb-0" title="Class Outlet" subtitle="Klasifikasi Outlet (Existing, NO, LO)"
                 table-id="tblClassOutlet" table-class="table table-separate table-head-custom table-checkable table-sm"
                 :load-assets="false">
@@ -82,7 +82,7 @@
         </div>
 
         {{-- Tabel OTR by Segment --}}
-        <div class="col-12 col-xl-8">
+        <div class="col-12 col-xl-8 mb-0">
             <x-datatable-card class="h-100 mb-0" title="Tabel OTR" subtitle="Ringkasan OTR & Realisasi per Segment"
                 table-id="tblOtrSegment"
                 table-class="table table-separate table-head-custom table-checkable table-sm text-nowrap"

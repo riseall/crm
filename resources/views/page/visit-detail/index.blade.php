@@ -41,7 +41,7 @@
     </x-filter-bar>
 
     {{-- Row 1: Roster Sales Force Cards via <x-stat-card> Component --}}
-    <div class="row mb-4">
+    <div class="row mb-3 mb-md-4">
         <div class="col-md-4 mb-3 mb-md-0">
             <x-stat-card title="Total SAM" value="0" value-id="card_total_sam" icon="fas fa-user-tie" color="primary"
                 class="border border-primary" />
@@ -50,14 +50,14 @@
             <x-stat-card title="Total AM" value="0" value-id="card_total_am" icon="fas fa-user-tie" color="primary"
                 class="border border-primary" />
         </div>
-        <div class="col-md-4">
+        <div class="col-md-4 mb-0">
             <x-stat-card title="Total MR-SR" value="0" value-id="card_total_mr_sr" icon="fas fa-users" color="primary"
                 class="border border-primary" />
         </div>
     </div>
 
     {{-- Row 2: Operational KPI Cards via <x-stat-card> Component --}}
-    <div class="row mb-5">
+    <div class="row mb-3 mb-md-4">
         <div class="col-6 col-md-3 col-xl mb-3 mb-xl-0">
             <x-stat-card title="Target" value="0" value-id="card_target_kunjungan" icon="fas fa-bullseye"
                 color="primary" subtitle="Sum of Target" />
@@ -83,14 +83,14 @@
                 color="warning" subtitle="<span id='card_call_rate_diff' class='font-weight-bolder ml-1'>-</span>"
                 class="border border-warning" />
         </div>
-        <div class="col-12 col-md-4 col-xl">
+        <div class="col-12 col-md-4 col-xl mb-0">
             <x-stat-card title="Achivement" value="0.00%" value-id="card_achievement" icon="fas fa-trophy"
                 color="warning" subtitle="Sum of Achivement" class="border border-warning" />
         </div>
     </div>
 
     {{-- Map Section (Peta Sebaran Kunjungan vs Realisasi Selling Out & Heatmap) --}}
-    <div class="row mb-5">
+    <div class="row mb-3 mb-md-4">
         <div class="col-12">
             <div class="card card-custom" id="cardVisitMap">
                 <div class="card-header border-0 pt-4 pb-3">

@@ -15,15 +15,15 @@
         :show-employee="true" :show-bulan="false" :show-tahun="false" :show-reset="true" id-reset="btnResetSellingOut" />
 
     {{-- ===== SUMMARY CARDS ===== --}}
-    <div class="row">
-        <div class="col-md-4 mb-5">
+    <div class="row mb-3 mb-md-4">
+        <div class="col-12 col-md-4 mb-3 mb-md-0">
             <x-stat-card title="Total Netto" value="" valueId="card_netto" subtitle="-" subtitleId="card_growth"
                 subtitleColor="metric-growth" icon="fas fa-coins" color="success" />
         </div>
-        <div class="col-md-4 mb-5">
+        <div class="col-12 col-md-4 mb-3 mb-md-0">
             <x-stat-card title="TOP" value="" valueId="card_top" icon="fas fa-bullseye" color="primary" />
         </div>
-        <div class="col-md-4 mb-5">
+        <div class="col-12 col-md-4 mb-0">
             <x-stat-card title="Achievement" value="" valueId="card_top_achievement" icon="fas fa-chart-line"
                 color="warning" />
         </div>
@@ -31,7 +31,7 @@
 
 
     {{-- ===== ACHIEVEMENT RACE ===== --}}
-    <div class="row mb-5">
+    <div class="row mb-3 mb-md-4">
         <div class="col-md-12">
             <div class="card card-custom">
                 <div class="card-body">
@@ -80,7 +80,7 @@
     </div>
 
     {{-- ===== ROW 1: Chart Trend ===== --}}
-    <div class="row mb-5">
+    <div class="row mb-3 mb-md-4">
         <div class="col-md-12">
             <div class="card card-custom">
                 <div class="card-header">
@@ -102,8 +102,8 @@
     </div>
 
     {{-- ===== ROW 2: Segment + Divisi + Pilar ===== --}}
-    <div class="row">
-        <div class="col-lg-4 col-md-12 mb-5">
+    <div class="row mb-3 mb-md-4">
+        <div class="col-12 col-lg-4 mb-3 mb-lg-0">
             <div class="card card-custom h-100">
                 <div class="card-header">
                     <div class="card-title">
@@ -115,7 +115,7 @@
                 </div>
             </div>
         </div>
-        <div class="col-lg-4 col-md-12 mb-5">
+        <div class="col-12 col-lg-4 mb-3 mb-lg-0">
             <div class="card card-custom h-100">
                 <div class="card-header">
                     <div class="card-title">
@@ -127,7 +127,7 @@
                 </div>
             </div>
         </div>
-        <div class="col-lg-4 col-md-12 mb-5">
+        <div class="col-12 col-lg-4 mb-0">
             <div class="card card-custom h-100">
                 <div class="card-header">
                     <div class="card-title">

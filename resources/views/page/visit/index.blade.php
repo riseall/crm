@@ -53,7 +53,7 @@
         id-outlet="filter_outlet" :show-reset="true" id-apply="btnFilterVisit" id-reset="btnResetVisit" />
 
     {{-- Summary KPI Cards via <x-stat-card> Component --}}
-    <div class="row mb-5">
+    <div class="row mb-3 mb-md-4">
         <div class="col-lg-4 col-md-6 mb-3 mb-lg-0">
             <x-stat-card title="Jumlah User yang Ter-kunjungi" value="0" value-id="card_user_terkunjungi"
                 subtitle="Dokter & Spesialis terdata di SFA" icon="fas fa-user-md" color="primary" />
@@ -64,7 +64,7 @@
                 subtitle="Akumulasi Selling Out MTD / Periode" icon="fas fa-coins" color="success" />
         </div>
 
-        <div class="col-lg-4 col-md-12">
+        <div class="col-lg-4 col-md-12 mb-0">
             <x-stat-card title="Produktivitas per Level" value="Rp 0" value-id="card_produktivitas_level"
                 value-color="warning"
                 subtitle="Total per FF: <span id='card_produktivitas_ff' class='font-weight-bolder text-dark'>Rp 0</span>"
@@ -73,7 +73,7 @@
     </div>
 
     {{-- Map Section --}}
-    <div class="row mb-5">
+    <div class="row mb-3 mb-md-4">
         <div class="col-12">
             <div class="card card-custom" id="cardVisitMap">
                 <div class="card-header border-0 pt-4 pb-3">

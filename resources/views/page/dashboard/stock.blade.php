@@ -85,8 +85,8 @@
             </div>
         </div>
 
-        <div class="row mb-3">
-            <div class="col-lg-4 col-md-12 mb-3">
+        <div class="row mb-3 mb-md-4">
+            <div class="col-12 col-lg-4 mb-3 mb-lg-0">
                 <div class="card card-custom h-100 sk-equal-card">
                     <div class="card-header">
                         <div class="card-title">
@@ -99,7 +99,7 @@
                 </div>
             </div>
 
-            <div class="col-lg-4 col-md-12 mb-3">
+            <div class="col-12 col-lg-4 mb-3 mb-lg-0">
                 <div class="card card-custom h-100 sk-equal-card">
                     <div class="card-header">
                         <div class="card-title">
@@ -112,7 +112,7 @@
                 </div>
             </div>
 
-            <div class="col-lg-4 col-md-12 mb-3">
+            <div class="col-12 col-lg-4 mb-0">
                 <div class="card card-custom h-100 sk-equal-card">
                     <div class="card-header">
                         <div class="card-title">
