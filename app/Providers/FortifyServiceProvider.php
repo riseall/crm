@@ -6,12 +6,14 @@ use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\ResetUserPassword;
 use App\Actions\Fortify\UpdateUserPassword;
 use App\Actions\Fortify\UpdateUserProfileInformation;
+use App\Models\LoginLog;
 use App\Models\User;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -151,6 +153,21 @@ class FortifyServiceProvider extends ServiceProvider
                     'spk_jabatan' => $spkUser->ref_nama_jabatan,
                     'spk_email' => $spkUser->email,
                 ]);
+
+                try {
+                    LoginLog::create([
+                        'nip'        => !empty($spkUser->nip) ? $spkUser->nip : $spkUser->nik,
+                        'nama'       => $spkUser->nama,
+                        'email'      => $spkUser->email,
+                        'jabatan'    => $spkUser->ref_nama_jabatan,
+                        'departemen' => $spkUser->ref_nama_departemen,
+                        'divisi'     => $spkUser->ref_nama_divisi,
+                        'ip_address' => $request->ip(),
+                        'user_agent' => $request->userAgent(),
+                    ]);
+                } catch (\Exception $e) {
+                    Log::warning('Failed to record login log: ' . $e->getMessage());
+                }
 
                 return $localUser;
             }
