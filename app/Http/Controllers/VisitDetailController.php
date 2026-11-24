@@ -141,7 +141,7 @@ class VisitDetailController extends Controller
 
         $user = auth()->user();
         $isGlobal = !$user || app(\App\Services\CoverageAccessService::class)->isGlobalAccessUser($user);
-        $userScopeKey = $isGlobal ? '_global' : ('_u' . $user->nik);
+        $userScopeKey = $isGlobal ? '_global' : ('_u' . $user->nik . '_' . session('simulated_role', ''));
 
         // Cache key unik per kombinasi filter & scope
         $cacheParams = md5(implode('|', [

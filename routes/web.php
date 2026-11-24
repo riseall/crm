@@ -72,6 +72,7 @@ Route::middleware('auth')->group(function () {
     // Simulation Role Switcher
     Route::prefix('simulation')->name('simulation.')->group(function () {
         Route::post('/role', [SimulationController::class, 'switchRole'])->name('switch');
+        Route::post('/coverage', [SimulationController::class, 'switchCoverage'])->name('switch_coverage');
         Route::post('/reset', [SimulationController::class, 'resetRole'])->name('reset');
     });
 

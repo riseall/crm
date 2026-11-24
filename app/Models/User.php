@@ -15,6 +15,8 @@ class User extends Authenticatable
     use HasRoles {
         hasRole as spatieHasRole;
         getRoleNames as spatieGetRoleNames;
+        hasPermissionTo as spatieHasPermissionTo;
+        getAllPermissions as spatieGetAllPermissions;
     }
 
     protected $connection = 'mysql';
@@ -99,6 +101,41 @@ class User extends Authenticatable
     }
 
     /**
+     * Override hasPermissionTo for session-based role simulation (PHP 7.4 compatible)
+     *
+     * @param string|\Spatie\Permission\Contracts\Permission $permission
+     * @param string|null $guardName
+     * @return bool
+     */
+    public function hasPermissionTo($permission, $guardName = null): bool
+    {
+        $simulatedRole = session('simulated_role');
+        if ($simulatedRole) {
+            $role = \Spatie\Permission\Models\Role::where('name', $simulatedRole)->first();
+            if ($role) {
+                return $role->hasPermissionTo($permission, $guardName);
+            }
+            return false;
+        }
+
+        return $this->spatieHasPermissionTo($permission, $guardName);
+    }
+
+    /**
+     * Override getAllPermissions for session-based role simulation (PHP 7.4 compatible)
+     */
+    public function getAllPermissions(): \Illuminate\Support\Collection
+    {
+        $simulatedRole = session('simulated_role');
+        if ($simulatedRole) {
+            $role = \Spatie\Permission\Models\Role::where('name', $simulatedRole)->first();
+            return $role ? $role->permissions : collect();
+        }
+
+        return $this->spatieGetAllPermissions();
+    }
+
+    /**
      * Override getRoleNames for session-based role simulation (PHP 7.4 compatible)
      */
     public function getRoleNames(): \Illuminate\Support\Collection
@@ -143,7 +180,7 @@ class User extends Authenticatable
     {
         $simulatedRole = session('simulated_role');
         if ($simulatedRole) {
-            $globalRoles = ['Super Admin', 'Admin IT', 'Marketing Insight', 'Direksi'];
+            $globalRoles = ['Super Admin', 'Admin IT', 'Marketing Insight', 'Direksi', 'Demand Planner'];
             if (in_array($simulatedRole, $globalRoles, true)) {
                 return collect();
             }
