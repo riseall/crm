@@ -63,18 +63,65 @@ class VisitDetailController extends Controller
 
         // Daftar Spesialist (Dokter & Segment Outlet)
         $spesialists = [
-            'Anaesthetic', 'Andrology', 'Apotek', 'Apoteker', 'APT',
-            'Bedah Syaraf', 'Bidan', 'BKKBN', 'Cardiologist', 'Dentist',
-            'Dermatologist', 'Digestive', 'Digestive Surgeon', 'Dinas', 'Dinkes',
-            'ENT', 'GP', 'HOS', 'Hospital', 'IHC',
-            'INS', 'Internist', 'KFA', 'Klinik', 'LAB',
-            'MMR', 'Neurologist', 'Obgyn', 'Oncologist', 'Ophthalmologist',
-            'Oral Surgeon', 'Orthodontist', 'Orthopaedic', 'PBF', 'Pediatric',
-            'Periodonsia', 'Pharmacist', 'PKM', 'POL', 'Psychiatrist',
-            'Pulmonologist', 'Puskesmas', 'Radiologist', 'RET', 'Retailer',
-            'RS', 'RS.IHC', 'RS.PEM', 'RS.SWA', 'RS.TNI-POL',
-            'RS.UNIV', 'Spesialis Anak', 'Surgeon', 'Surgery', 'TDR',
-            'TOB', 'Urologi', 'User', 'Zuster'
+            'Anaesthetic',
+            'Andrology',
+            'Apotek',
+            'Apoteker',
+            'APT',
+            'Bedah Syaraf',
+            'Bidan',
+            'BKKBN',
+            'Cardiologist',
+            'Dentist',
+            'Dermatologist',
+            'Digestive',
+            'Digestive Surgeon',
+            'Dinas',
+            'Dinkes',
+            'ENT',
+            'GP',
+            'HOS',
+            'Hospital',
+            'IHC',
+            'INS',
+            'Internist',
+            'KFA',
+            'Klinik',
+            'LAB',
+            'MMR',
+            'Neurologist',
+            'Obgyn',
+            'Oncologist',
+            'Ophthalmologist',
+            'Oral Surgeon',
+            'Orthodontist',
+            'Orthopaedic',
+            'PBF',
+            'Pediatric',
+            'Periodonsia',
+            'Pharmacist',
+            'PKM',
+            'POL',
+            'Psychiatrist',
+            'Pulmonologist',
+            'Puskesmas',
+            'Radiologist',
+            'RET',
+            'Retailer',
+            'RS',
+            'RS.IHC',
+            'RS.PEM',
+            'RS.SWA',
+            'RS.TNI-POL',
+            'RS.UNIV',
+            'Spesialis Anak',
+            'Surgeon',
+            'Surgery',
+            'TDR',
+            'TOB',
+            'Urologi',
+            'User',
+            'Zuster'
         ];
         sort($spesialists);
 
@@ -154,7 +201,7 @@ class VisitDetailController extends Controller
             is_array($spesialist) ? implode(',', $spesialist) : ($spesialist ? $spesialist : ''),
             $userScopeKey,
         ]));
-        $cacheKey = 'visit_detail_monitoring_v2_' . $cacheParams;
+        $cacheKey = 'visit_detail_monitoring_v3_' . $cacheParams;
         $ttl = 600; // 10 menit
 
         $result = Cache::remember($cacheKey, $ttl, function () use ($startDate, $endDate, $divisi, $level, $employee, $outlet, $spesialist, $user) {
@@ -208,7 +255,7 @@ class VisitDetailController extends Controller
                         $query->where(function ($q) use ($divArr) {
                             foreach ($divArr as $d) {
                                 $q->orWhere('pilar_name', 'like', '%' . $d . '%')
-                                  ->orWhere('pic_nama', 'like', '%' . $d . '%');
+                                    ->orWhere('pic_nama', 'like', '%' . $d . '%');
                             }
                         });
                     }
@@ -414,7 +461,7 @@ class VisitDetailController extends Controller
                     $targetQuery->where(function ($q) use ($divArr) {
                         foreach ($divArr as $d) {
                             $q->orWhere('employee', 'like', '%' . $d . '%')
-                              ->orWhere('position', 'like', '%' . $d . '%');
+                                ->orWhere('position', 'like', '%' . $d . '%');
                         }
                     });
                 }
@@ -430,13 +477,20 @@ class VisitDetailController extends Controller
                 COUNT(DISTINCT CASE WHEN position LIKE '%AM%' AND position NOT LIKE '%SAM%' AND visit_date BETWEEN ? AND ? THEN nik END) as am_count,
                 COUNT(DISTINCT CASE WHEN (position LIKE '%MR%' OR position LIKE '%SR%') AND visit_date BETWEEN ? AND ? THEN nik END) as mr_sr_count
             ", [
-                $startDate, $endDate,
-                $startDate, $endDate,
-                $startDate, $endDate,
-                $startDate, $endDate,
-                $startDate, $endDate,
-                $startDate, $endDate,
-                $startDate, $endDate,
+                $startDate,
+                $endDate,
+                $startDate,
+                $endDate,
+                $startDate,
+                $endDate,
+                $startDate,
+                $endDate,
+                $startDate,
+                $endDate,
+                $startDate,
+                $endDate,
+                $startDate,
+                $endDate,
             ])->first();
         } catch (\Exception $e) {
             Log::warning('Gagal query target aggregates: ' . $e->getMessage());
@@ -513,8 +567,8 @@ class VisitDetailController extends Controller
                 }
             }
 
-            // Format Baris Tabel Detail Kunjungan
-            $formattedDate = !empty($row->visit_date) ? Carbon::parse($row->visit_date)->format('d/m/Y') : '-';
+            // Format Baris Tabel Detail Kunjungan (format YY-MM-DD / Y-m-d)
+            $formattedDate = !empty($row->visit_date) ? Carbon::parse($row->visit_date)->format('Y-m-d') : '-';
             $userName = !empty($row->outlet_name) ? trim($row->outlet_name) : '-';
             $locName = !empty($row->location_name) ? trim($row->location_name) : '-';
             $empName = !empty($row->pic_nama) ? trim($row->pic_nama) : ($row->pic_nik ? $row->pic_nik : '-');

@@ -407,8 +407,7 @@ $(document).ready(function() {
         if (Array.isArray(prods) && prods.length > 0) {
             const prodHtml = prods.map(p => `
                 <span class="badge badge-light-primary font-weight-bolder mr-2 mb-2 p-2" style="font-size: 0.85rem;">
-                    <i class="fas fa-pills mr-1 text-primary"></i> ${p.name || p.code || 'Produk'} 
-                    ${p.code ? `<small class="text-muted font-weight-normal">(${p.code})</small>` : ''}
+                    <i class="fas fa-pills mr-1 text-primary"></i> ${p.name || p.code || 'Produk'}
                 </span>
             `).join('');
             $('#modal_product_detailing').html(prodHtml);
