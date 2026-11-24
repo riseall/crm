@@ -4,7 +4,9 @@ namespace Database\Seeders;
 
 use App\Models\User;
 use Illuminate\Database\Seeder;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 
 class RolePermissionSeeder extends Seeder
 {
@@ -15,46 +17,62 @@ class RolePermissionSeeder extends Seeder
      */
     public function run()
     {
-        $roles = [
+        // Reset cache Spatie Permission
+        app()[PermissionRegistrar::class]->forgetCachedPermissions();
+
+        $rolesConfig = config('roles_mapping.roles', [
             'Super Admin',
             'Admin IT',
             'Marketing Insight',
             'General Manager',
             'Regional Manager',
             'Product Manager',
+            'Demand Planner',
             'Senior Area Manager',
             'Area Manager',
             'Medical Representative',
             'Sales Representative',
-            'Direksi'
-        ];
+            'Direksi',
+        ]);
 
-        foreach ($roles as $role) {
-            Role::create(['name' => $role]);
+        foreach ($rolesConfig as $roleName) {
+            Role::firstOrCreate(['name' => $roleName, 'guard_name' => 'web']);
         }
 
-        $admin1 = User::create([
-            'nik' => '00343',
-            'name' => '',
-            'email' => 'qxRdD@example.com',
-            'jabatan' => '',
-        ]);
-        $admin1->assignRole('Admin IT');
+        $permissionsConfig = config('roles_mapping.permissions', []);
+        foreach ($permissionsConfig as $permName => $desc) {
+            Permission::firstOrCreate(['name' => $permName, 'guard_name' => 'web']);
+        }
 
-        $admin2 = User::create([
-            'nik' => '00836',
-            'name' => '',
-            'email' => 'wM0lU@example.com',
-            'jabatan' => '',
-        ]);
-        $admin2->assignRole('Admin IT');
+        $matrix = config('roles_mapping.matrix', []);
+        foreach ($matrix as $roleName => $perms) {
+            $role = Role::where('name', $roleName)->first();
+            if ($role) {
+                $role->syncPermissions($perms);
+            }
+        }
 
-        $admin3 = User::create([
-            'nik' => '03130',
-            'name' => '',
-            'email' => 'q1LJH@example.com',
-            'jabatan' => '',
-        ]);
-        $admin3->assignRole('Admin IT');
+        // Pastikan default admin user tersedia jika belum ada
+        $adminNiks = [
+            ['nik' => '00343', 'email' => 'qxRdD@example.com'],
+            ['nik' => '00836', 'email' => 'wM0lU@example.com'],
+            ['nik' => '03130', 'email' => 'q1LJH@example.com'],
+        ];
+
+        foreach ($adminNiks as $adminData) {
+            $user = User::firstOrCreate(
+                ['nik' => $adminData['nik']],
+                [
+                    'name' => 'Admin IT ' . $adminData['nik'],
+                    'email' => $adminData['email'],
+                    'jabatan' => 'ADMIN IT',
+                    'is_active' => true,
+                ]
+            );
+
+            if (! $user->hasRole('Admin IT')) {
+                $user->assignRole('Admin IT');
+            }
+        }
     }
 }

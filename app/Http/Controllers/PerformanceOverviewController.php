@@ -19,7 +19,7 @@ class PerformanceOverviewController extends Controller
         PerformanceOverviewService $overview,
         SelloutQueryService $selloutQuery
     ) {
-        $this->middleware(['auth', 'role:' . implode('|', CoverageAccessService::MANAGEMENT_KP_ROLE_NAMES)]);
+        $this->middleware(['auth', 'permission:view-performance-overview']);
         $this->overview = $overview;
         $this->selloutQuery = $selloutQuery;
     }

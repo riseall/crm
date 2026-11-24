@@ -564,23 +564,30 @@ class OutletPerformanceController extends Controller
             }
         }
 
-        // Role scoping untuk Product Manager
+        // Role & Coverage scoping untuk non-global users
         $user = Auth::user();
-        if ($user && $user->hasRole('Product Manager')) {
-            $user->loadMissing('coverages');
-            $pmCov = $user->coverages->first();
-            $pmId = $pmCov ? (string) $pmCov->id_coverage : null;
-            if ($pmId) {
-                $pmProducts = DB::connection(self::CONN_DWH)
-                    ->table('crm_mst_products')
-                    ->where('id_coverage', $pmId)
-                    ->whereNull('deleted_at')
-                    ->pluck('pt_ph')
-                    ->filter()
-                    ->unique()
-                    ->toArray();
+        if ($user) {
+            $coverageAccess = app(\App\Services\CoverageAccessService::class);
+            if (!$coverageAccess->isGlobalAccessUser($user)) {
+                if ($user->hasRole('Product Manager')) {
+                    $user->loadMissing('coverages');
+                    $pmCov = $user->coverages->first();
+                    $pmId = $pmCov ? (string) $pmCov->id_coverage : null;
+                    if ($pmId) {
+                        $pmProducts = DB::connection(self::CONN_DWH)
+                            ->table('crm_mst_products')
+                            ->where('id_coverage', $pmId)
+                            ->whereNull('deleted_at')
+                            ->pluck('pt_ph')
+                            ->filter()
+                            ->unique()
+                            ->toArray();
 
-                $query->whereIn('so.code_prod_ph', !empty($pmProducts) ? $pmProducts : ['__no_match__']);
+                        $query->whereIn('so.code_prod_ph', !empty($pmProducts) ? $pmProducts : ['__no_match__']);
+                    }
+                } else {
+                    $coverageAccess->applyScope($query, 'so.coverage_id', $user);
+                }
             }
         }
     }

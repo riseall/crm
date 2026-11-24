@@ -139,7 +139,11 @@ class VisitDetailController extends Controller
         $outlet = $request->get('outlet');
         $spesialist = $request->get('spesialist');
 
-        // Cache key unik per kombinasi filter
+        $user = auth()->user();
+        $isGlobal = !$user || app(\App\Services\CoverageAccessService::class)->isGlobalAccessUser($user);
+        $userScopeKey = $isGlobal ? '_global' : ('_u' . $user->nik);
+
+        // Cache key unik per kombinasi filter & scope
         $cacheParams = md5(implode('|', [
             $startDate,
             $endDate,
@@ -148,14 +152,15 @@ class VisitDetailController extends Controller
             is_array($employee) ? implode(',', $employee) : ($employee ? $employee : ''),
             is_array($outlet) ? implode(',', $outlet) : ($outlet ? $outlet : ''),
             is_array($spesialist) ? implode(',', $spesialist) : ($spesialist ? $spesialist : ''),
+            $userScopeKey,
         ]));
         $cacheKey = 'visit_detail_monitoring_v2_' . $cacheParams;
         $ttl = 600; // 10 menit
 
-        $result = Cache::remember($cacheKey, $ttl, function () use ($startDate, $endDate, $divisi, $level, $employee, $outlet, $spesialist) {
+        $result = Cache::remember($cacheKey, $ttl, function () use ($startDate, $endDate, $divisi, $level, $employee, $outlet, $spesialist, $user) {
             try {
                 // 2. Query target & roster sales force dari sfa_visit_target_achievements
-                $targetAgg = $this->fetchTargetAggregates($startDate, $endDate, $divisi, $level, $employee);
+                $targetAgg = $this->fetchTargetAggregates($startDate, $endDate, $divisi, $level, $employee, $user);
 
                 // 3. Query kunjungan aktual dari sfa_call_plan_dashboards
                 $query = DB::connection('db_dwh')
@@ -163,6 +168,9 @@ class VisitDetailController extends Controller
                     ->whereBetween('visit_date', [$startDate, $endDate])
                     ->where('actual_approval_status', 'APPROVED')
                     ->where('visit_status', 'VISITED');
+
+                // Terapkan pembatasan coverage level jabatan
+                $this->applyUserCoverageScope($query, $user, 'pic_nik');
 
                 // Pengecualian lokasi absensi kantor internal
                 $query->where(function ($q) {
@@ -332,7 +340,7 @@ class VisitDetailController extends Controller
     /**
      * Query agregasi target & roster employee dari sfa_visit_target_achievements
      */
-    protected function fetchTargetAggregates(string $startDate, string $endDate, $divisi, $level, $employee)
+    protected function fetchTargetAggregates(string $startDate, string $endDate, $divisi, $level, $employee, ?User $user = null)
     {
         try {
             // Target dihitung dari awal bulan s/d akhir bulan (tanggal 1 - 28/29/30/31, bukan MTD)
@@ -342,6 +350,9 @@ class VisitDetailController extends Controller
             $targetQuery = DB::connection('db_dwh')
                 ->table('sfa_visit_target_achievements')
                 ->whereBetween('visit_date', [$fullMonthStart, $fullMonthEnd]);
+
+            // Terapkan pembatasan coverage level jabatan
+            $this->applyUserCoverageScope($targetQuery, $user, 'nik');
 
             if (!empty($employee) && $employee !== 'All') {
                 $empArr = array_filter((array) $employee, function ($e) {
@@ -712,6 +723,57 @@ class VisitDetailController extends Controller
                         ->orWhere('pilar_name', 'like', '%OTC%');
                 });
                 break;
+        }
+    }
+
+    /**
+     * Terapkan pembatasan wilayah (coverage/level jabatan) untuk pengguna non-global.
+     *
+     * @param \Illuminate\Database\Query\Builder $query
+     * @param \App\Models\User|null $user
+     * @param string $nikColumn
+     * @return void
+     */
+    protected function applyUserCoverageScope($query, ?User $user = null, string $nikColumn = 'pic_nik'): void
+    {
+        $user = $user ?? auth()->user();
+        if (!$user) {
+            return;
+        }
+
+        $coverageAccess = app(\App\Services\CoverageAccessService::class);
+        if ($coverageAccess->isGlobalAccessUser($user)) {
+            return;
+        }
+
+        $roots = $coverageAccess->rootCoverages($user);
+        if (!empty($roots)) {
+            $allowedNiks = DB::connection('db_dwh')
+                ->table('crm_mst_mappings')
+                ->where(function ($q) use ($roots) {
+                    foreach ($roots as $root) {
+                        $q->orWhere('id_coverage', 'like', $root . '%');
+                    }
+                })
+                ->where('is_active', true)
+                ->whereNull('deleted_at')
+                ->pluck('cov_nik')
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+
+            $allowedNiks[] = $user->nik;
+            $cleanNiks = [];
+            foreach ($allowedNiks as $nik) {
+                if (!empty($nik)) {
+                    $cleanNiks[] = $nik;
+                    $cleanNiks[] = ltrim($nik, '0');
+                }
+            }
+            $query->whereIn($nikColumn, array_unique($cleanNiks));
+        } else {
+            $query->whereIn($nikColumn, [$user->nik, ltrim($user->nik, '0')]);
         }
     }
 }

@@ -277,19 +277,24 @@ class VisitController extends Controller
         $employee = $request->get('employee') ?: $request->get('nik');
         $outlet = $request->get('outlet');
 
-        // Cache key unik per kombinasi filter
+        $user = auth()->user();
+        $isGlobal = !$user || app(\App\Services\CoverageAccessService::class)->isGlobalAccessUser($user);
+        $userScopeKey = $isGlobal ? '_global' : ('_u' . $user->nik);
+
+        // Cache key unik per kombinasi filter & scope
         $cacheParams = md5(implode('|', [
             $startDate,
             $endDate,
             is_array($divisi) ? implode(',', $divisi) : ($divisi ?? ''),
             is_array($level) ? implode(',', $level) : ($level ?? ''),
             is_array($employee) ? implode(',', $employee) : ($employee ?? ''),
-            is_array($outlet) ? implode(',', $outlet) : ($outlet ?? '')
+            is_array($outlet) ? implode(',', $outlet) : ($outlet ?? ''),
+            $userScopeKey,
         ]));
         $cacheKey = 'visit_realization_v1_' . $cacheParams;
         $ttl = 600; // 10 menit
 
-        $result = Cache::remember($cacheKey, $ttl, function () use ($startDate, $endDate, $divisi, $level, $employee, $outlet) {
+        $result = Cache::remember($cacheKey, $ttl, function () use ($startDate, $endDate, $divisi, $level, $employee, $outlet, $user) {
             try {
                 // 2. Query kunjungan dari sfa_call_plan_dashboards
                 $query = DB::connection('db_dwh')
@@ -297,6 +302,9 @@ class VisitController extends Controller
                     ->whereBetween('visit_date', [$startDate, $endDate])
                     ->where('actual_approval_status', 'APPROVED')
                     ->where('visit_status', 'VISITED');
+
+                // Terapkan pembatasan coverage level jabatan
+                $this->applyUserCoverageScope($query, $user);
 
                 // Pengecualian lokasi absensi kantor internal
                 $query->where(function ($q) {
@@ -754,5 +762,55 @@ class VisitController extends Controller
             'map_markers' => array_values($mapMarkers),
             'table_data'  => $tableDataList,
         ];
+    }
+
+    /**
+     * Terapkan pembatasan wilayah (coverage/level jabatan) untuk pengguna non-global.
+     *
+     * @param \Illuminate\Database\Query\Builder $query
+     * @param \App\Models\User|null $user
+     * @return void
+     */
+    protected function applyUserCoverageScope($query, ?User $user = null): void
+    {
+        $user = $user ?? auth()->user();
+        if (!$user) {
+            return;
+        }
+
+        $coverageAccess = app(\App\Services\CoverageAccessService::class);
+        if ($coverageAccess->isGlobalAccessUser($user)) {
+            return;
+        }
+
+        $roots = $coverageAccess->rootCoverages($user);
+        if (!empty($roots)) {
+            $allowedNiks = DB::connection('db_dwh')
+                ->table('crm_mst_mappings')
+                ->where(function ($q) use ($roots) {
+                    foreach ($roots as $root) {
+                        $q->orWhere('id_coverage', 'like', $root . '%');
+                    }
+                })
+                ->where('is_active', true)
+                ->whereNull('deleted_at')
+                ->pluck('cov_nik')
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+
+            $allowedNiks[] = $user->nik;
+            $cleanNiks = [];
+            foreach ($allowedNiks as $nik) {
+                if (!empty($nik)) {
+                    $cleanNiks[] = $nik;
+                    $cleanNiks[] = ltrim($nik, '0');
+                }
+            }
+            $query->whereIn('pic_nik', array_unique($cleanNiks));
+        } else {
+            $query->whereIn('pic_nik', [$user->nik, ltrim($user->nik, '0')]);
+        }
     }
 }

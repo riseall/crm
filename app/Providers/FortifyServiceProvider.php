@@ -30,11 +30,18 @@ class FortifyServiceProvider extends ServiceProvider
                 public function toResponse($request)
                 {
                     $user = $request->user();
-                    if ($user && $user->hasAnyRole(\App\Services\CoverageAccessService::MANAGEMENT_KP_ROLE_NAMES)) {
-                        return redirect()->intended(route('performance-overview.index'));
-                    }
+                    $fallback = ($user && $user->hasAnyRole(\App\Services\CoverageAccessService::MANAGEMENT_KP_ROLE_NAMES))
+                        ? route('performance-overview.index')
+                        : \App\Providers\RouteServiceProvider::HOME;
 
-                    return redirect()->intended(\App\Providers\RouteServiceProvider::HOME);
+                    $redirect = redirect()->intended($fallback);
+
+                    return $request->wantsJson()
+                        ? response()->json([
+                            'two_factor' => false,
+                            'redirect' => $redirect->getTargetUrl(),
+                        ])
+                        : $redirect;
                 }
             };
         });
@@ -109,42 +116,10 @@ class FortifyServiceProvider extends ServiceProvider
 
             if ($spkUser && Hash::check($request->input('password'), $spkUser->password_hash)) {
 
-                $kode_direktorat = $spkUser->kode_direktorat ?? '';
-                $kode_kelompok_jabatan = $spkUser->kode_kelompok_jabatan ?? '';
-                $kode_divisi = $spkUser->kode_divisi ?? '';
-                $kode_departemen = $spkUser->kode_departemen ?? '';
-
-                // Tentukan Role ID-nya dulu di variabel (Default null)
-                $targetRoleId = null;
-
-                if ($kode_divisi === 'DV00004') {
-                    $targetRoleId = 2;
-                } elseif ($kode_direktorat === 'DR00003') {
-                    if ($kode_divisi === 'DV00022') {
-                        $targetRoleId = 3;
-                    } elseif ($kode_divisi === 'DV00021') {
-                        if ($kode_kelompok_jabatan === 'KJ00007') {
-                            $targetRoleId = 4;
-                        } elseif ($kode_kelompok_jabatan === 'KJ00004') {
-                            $targetRoleId = 6;
-                        }
-                    } else {
-                        if ($kode_kelompok_jabatan === 'KJ00007') {
-                            $targetRoleId = 4;
-                        } elseif ($kode_kelompok_jabatan === 'KJ00006') {
-                            $targetRoleId = 5;
-                        } elseif ($kode_kelompok_jabatan === 'KJ00005') {
-                            $targetRoleId = 7;
-                        } elseif ($kode_kelompok_jabatan === 'KJ00003') {
-                            $targetRoleId = 8;
-                        } elseif ($kode_kelompok_jabatan === 'KJ00002') {
-                            $targetRoleId = ($kode_departemen === 'DP00059') ? 10 : 9;
-                        }
-                    }
-                }
+                $targetRoleName = $this->resolveRoleFromHrms($spkUser);
 
                 // Jika tidak ada role yang cocok, JANGAN simpan ke database
-                if (is_null($targetRoleId)) {
+                if (is_null($targetRoleName)) {
                     throw ValidationException::withMessages([
                         'nik' => [__('auth.no_role_access')],
                     ]);
@@ -163,9 +138,12 @@ class FortifyServiceProvider extends ServiceProvider
                     ]
                 );
 
-                // Sinkronisasi Role (Hanya assign jika belum punya)
-                if ($localUser->roles()->count() === 0) {
-                    $localUser->assignRole($targetRoleId);
+                // Sinkronisasi Role (Hanya update jika bukan Super Admin manual)
+                $isSuperAdmin = $localUser->hasRole('Super Admin');
+                if (! $isSuperAdmin) {
+                    if (! $localUser->hasRole($targetRoleName)) {
+                        $localUser->syncRoles([$targetRoleName]);
+                    }
                 }
 
                 session([
@@ -199,6 +177,70 @@ class FortifyServiceProvider extends ServiceProvider
         foreach ($keys as $key) {
             if (!empty($anggota[$key])) {
                 return date('Y-m-d', strtotime($anggota[$key]));
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Resolusi nama role CRM berdasarkan data HRMS SPK (Kompatibel PHP 7.4)
+     *
+     * @param object $spkUser
+     * @return string|null
+     */
+    protected function resolveRoleFromHrms($spkUser): ?string
+    {
+        $kode_direktorat = $spkUser->kode_direktorat ?? '';
+        $kode_kelompok_jabatan = $spkUser->kode_kelompok_jabatan ?? '';
+        $kode_divisi = $spkUser->kode_divisi ?? '';
+        $kode_departemen = $spkUser->kode_departemen ?? '';
+        $nama_jabatan = strtoupper($spkUser->ref_nama_jabatan ?? '');
+
+        // 1. Cek jika Direksi
+        if (strpos($nama_jabatan, 'DIREKTUR') !== false || strpos($nama_jabatan, 'DIREKSI') !== false) {
+            return 'Direksi';
+        }
+
+        // 2. Cek jika Demand Planner (Divisi Marketing DV00021 & Departemen DP00060 atau nama jabatan DEMAND PLANNER)
+        if (strpos($nama_jabatan, 'DEMAND PLANNER') !== false || ($kode_divisi === 'DV00021' && $kode_departemen === 'DP00060')) {
+            return 'Demand Planner';
+        }
+
+        // 3. TI / IT
+        if ($kode_divisi === 'DV00004') {
+            return 'Admin IT';
+        }
+
+        // 4. Direktorat Pemasaran
+        if ($kode_direktorat === 'DR00003') {
+            if ($kode_divisi === 'DV00022') {
+                return 'Marketing Insight';
+            }
+
+            if ($kode_divisi === 'DV00021') {
+                if ($kode_kelompok_jabatan === 'KJ00007') {
+                    return 'General Manager';
+                }
+                if ($kode_kelompok_jabatan === 'KJ00004') {
+                    return 'Product Manager';
+                }
+            } else {
+                if ($kode_kelompok_jabatan === 'KJ00007') {
+                    return 'General Manager';
+                }
+                if ($kode_kelompok_jabatan === 'KJ00006') {
+                    return 'Regional Manager';
+                }
+                if ($kode_kelompok_jabatan === 'KJ00005') {
+                    return 'Senior Area Manager';
+                }
+                if ($kode_kelompok_jabatan === 'KJ00003') {
+                    return 'Area Manager';
+                }
+                if ($kode_kelompok_jabatan === 'KJ00002') {
+                    return ($kode_departemen === 'DP00059') ? 'Sales Representative' : 'Medical Representative';
+                }
             }
         }
 

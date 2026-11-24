@@ -36,7 +36,7 @@ use Illuminate\Support\Facades\Route;
 Route::redirect('/', 'login');
 
 Route::middleware('auth')->group(function () {
-    Route::middleware(['role:' . implode('|', \App\Services\CoverageAccessService::MANAGEMENT_KP_ROLE_NAMES)])
+    Route::middleware(['permission:view-performance-overview'])
         ->prefix('performance-overview')
         ->name('performance-overview.')
         ->group(function () {
@@ -48,7 +48,7 @@ Route::middleware('auth')->group(function () {
     //     return view('dashboard');
     // })->name('dashboard');
 
-    Route::middleware(['auth'])->prefix('dashboard')->name('dashboard.')->group(function () {
+    Route::middleware(['permission:view-selling-out'])->prefix('dashboard')->name('dashboard.')->group(function () {
         Route::get('/',                  [DashboardController::class, 'index'])->name('index');
         Route::get('/consolidated-data', [DashboardController::class, 'getConsolidatedData'])->name('consolidated');
         Route::get('/chart/bulan',       [DashboardController::class, 'getChartPerBulan'])->name('chart.bulan');
@@ -62,7 +62,7 @@ Route::middleware('auth')->group(function () {
     });
 
     // Performance Outlet (Not part of Data Master, accessible by Direksi)
-    Route::prefix('outlet')->name('outlet.')->group(function () {
+    Route::middleware(['permission:view-outlet-transaksi'])->prefix('outlet')->name('outlet.')->group(function () {
         Route::get('/history', [OutletPerformanceController::class, 'index'])->name('history');
         Route::get('/history/summary', [OutletPerformanceController::class, 'summary'])->name('history.summary');
         Route::get('/history/class-data', [OutletPerformanceController::class, 'classData'])->name('history.class_data');
@@ -75,8 +75,17 @@ Route::middleware('auth')->group(function () {
         Route::post('/reset', [SimulationController::class, 'resetRole'])->name('reset');
     });
 
-    // Data Master (Restricted to specific roles)
-    Route::middleware(['role:Super Admin|Admin IT|Marketing Insight'])->group(function () {
+    // Data Master (Restricted to specific permissions)
+    Route::middleware(['permission:view-data-master'])->group(function () {
+        // Roles & Permissions Management UI (Restricted to manage-data-master)
+        Route::middleware(['permission:manage-data-master'])->prefix('roles-permissions')->name('roles-permissions.')->group(function () {
+            Route::get('/', [\App\Http\Controllers\RolePermissionController::class, 'index'])->name('index');
+            Route::post('/', [\App\Http\Controllers\RolePermissionController::class, 'update'])->name('update');
+            Route::post('/role/{role}', [\App\Http\Controllers\RolePermissionController::class, 'updateRole'])->name('update-role');
+            Route::post('/role', [\App\Http\Controllers\RolePermissionController::class, 'storeRole'])->name('role.store');
+            Route::delete('/role/{role}', [\App\Http\Controllers\RolePermissionController::class, 'destroyRole'])->name('role.destroy');
+        });
+
         // Users
         Route::prefix('users')->name('users.')->group(function () {
             Route::get('/', [UserController::class, 'index'])->name('index');
@@ -150,7 +159,7 @@ Route::middleware('auth')->group(function () {
     });
 
     // Selling In
-    Route::prefix('selling-in')->name('selling-in.')->group(function () {
+    Route::middleware(['permission:view-selling-in'])->prefix('selling-in')->name('selling-in.')->group(function () {
         Route::get('/', [SellingInController::class, 'index'])->name('index');
         Route::post('summary',      [SellingInController::class, 'getSummaryCards'])->name('summary');
         Route::post('chart/hari',   [SellingInController::class, 'getChartPerHari'])->name('chart.hari');
@@ -163,7 +172,7 @@ Route::middleware('auth')->group(function () {
     });
 
     //Stock
-    Route::prefix('stock')->name('stock.')->group(function () {
+    Route::middleware(['permission:view-stock'])->prefix('stock')->name('stock.')->group(function () {
         Route::get('/',  [StockController::class, 'index'])->name('index');
 
         Route::prefix('api')->name('api.')->group(function () {
@@ -174,7 +183,7 @@ Route::middleware('auth')->group(function () {
     });
 
     // Visit & Heatmap
-    Route::prefix('visits')->name('visits.')->group(function () {
+    Route::middleware(['permission:view-kunjungan-realisasi'])->prefix('visits')->name('visits.')->group(function () {
         Route::get('/', [VisitController::class, 'index'])->name('index');
         Route::get('/data', [VisitController::class, 'getVisitData'])->name('data');
         Route::get('/data-by-sales', [VisitController::class, 'getVisitDataBySales'])->name('data-by-sales');
@@ -183,7 +192,7 @@ Route::middleware('auth')->group(function () {
     });
 
     // Monitoring Detail Kunjungan (Menu Baru)
-    Route::prefix('visit-details')->name('visit-details.')->group(function () {
+    Route::middleware(['permission:view-detail-kunjungan'])->prefix('visit-details')->name('visit-details.')->group(function () {
         Route::get('/', [VisitDetailController::class, 'index'])->name('index');
         Route::get('/data', [VisitDetailController::class, 'getData'])->name('data');
     });
