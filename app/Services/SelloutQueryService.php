@@ -765,8 +765,9 @@ class SelloutQueryService
     {
         /** @var \App\Models\User */
         $user = Auth::user();
+        $simCov = session('simulated_coverage_id', '');
         $userKey = $user
-            ? ($user->id . '|' . $user->nik . '|' . $user->getRoleNames()->sort()->implode(','))
+            ? ($user->id . '|' . $user->nik . '|' . $user->getRoleNames()->sort()->implode(',') . '|' . $simCov)
             : 'guest';
 
         $params = array_merge(
@@ -787,8 +788,9 @@ class SelloutQueryService
     {
         /** @var \App\Models\User */
         $user = Auth::user();
+        $simCov = session('simulated_coverage_id', '');
         $userKey = $user
-            ? ($user->id . '|' . $user->nik . '|' . $user->getRoleNames()->sort()->implode(','))
+            ? ($user->id . '|' . $user->nik . '|' . $user->getRoleNames()->sort()->implode(',') . '|' . $simCov)
             : 'guest';
 
         $params = array_merge(

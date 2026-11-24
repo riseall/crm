@@ -481,6 +481,8 @@ class OutletPerformanceController extends Controller
             'kota'    => $request->input('kota'),
             'product' => $request->input('product'),
             'pm'      => $pmId,
+            'sim_cov' => session('simulated_coverage_id'),
+            'sim_role'=> session('simulated_role'),
         ];
 
         foreach ($filters as $k => $v) {

@@ -141,7 +141,7 @@ class VisitDetailController extends Controller
 
         $user = auth()->user();
         $isGlobal = !$user || app(\App\Services\CoverageAccessService::class)->isGlobalAccessUser($user);
-        $userScopeKey = $isGlobal ? '_global' : ('_u' . $user->nik . '_' . session('simulated_role', ''));
+        $userScopeKey = $isGlobal ? '_global' : ('_u' . $user->nik . '_' . session('simulated_role', '') . '_' . session('simulated_coverage_id', ''));
 
         // Cache key unik per kombinasi filter & scope
         $cacheParams = md5(implode('|', [
@@ -763,7 +763,9 @@ class VisitDetailController extends Controller
                 ->values()
                 ->all();
 
-            $allowedNiks[] = $user->nik;
+            if (!($user && method_exists($user, 'isSimulatingRole') && $user->isSimulatingRole())) {
+                $allowedNiks[] = $user->nik;
+            }
             $cleanNiks = [];
             foreach ($allowedNiks as $nik) {
                 if (!empty($nik)) {
@@ -771,9 +773,17 @@ class VisitDetailController extends Controller
                     $cleanNiks[] = ltrim($nik, '0');
                 }
             }
-            $query->whereIn($nikColumn, array_unique($cleanNiks));
+            if (empty($cleanNiks)) {
+                $query->whereRaw('1=0');
+            } else {
+                $query->whereIn($nikColumn, array_unique($cleanNiks));
+            }
         } else {
-            $query->whereIn($nikColumn, [$user->nik, ltrim($user->nik, '0')]);
+            if ($user && method_exists($user, 'isSimulatingRole') && $user->isSimulatingRole()) {
+                $query->whereRaw('1=0');
+            } else {
+                $query->whereIn($nikColumn, [$user->nik, ltrim($user->nik, '0')]);
+            }
         }
     }
 }
