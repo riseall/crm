@@ -273,7 +273,7 @@ class SellingInQueryService
             ->table(DB::raw($this->productCoverageTable('mp')))
             ->join(
                 DB::raw($this->dwhTable('crm_mst_mappings') . ' as mc'),
-                fn ($join) => $join
+                fn($join) => $join
                     ->on('mp.id_coverage', '=', DB::raw('mc.id_coverage COLLATE utf8mb4_0900_ai_ci'))
                     ->whereNull('mc.deleted_at')
                     ->where('mc.is_active', true)
@@ -284,16 +284,16 @@ class SellingInQueryService
                 '=',
                 DB::raw('u.nik COLLATE utf8mb4_0900_ai_ci')
             )
-            ->when($search, fn ($q) => $q->where(function ($q2) use ($search) {
+            ->when($search, fn($q) => $q->where(function ($q2) use ($search) {
                 $q2->where('u.name', 'like', "%{$search}%")
-                   ->orWhere('u.nik', 'like', "%{$search}%");
+                    ->orWhere('u.nik', 'like', "%{$search}%");
             }))
             ->selectRaw('u.nik, u.name')
             ->groupBy('u.nik', 'u.name')
             ->orderBy('u.name')
             ->limit($limit)
             ->get()
-            ->map(fn ($r) => ['id' => $r->nik, 'text' => "{$r->name} ({$r->nik})"])
+            ->map(fn($r) => ['id' => $r->nik, 'text' => "{$r->name} ({$r->nik})"])
             ->toArray();
     }
 
@@ -306,7 +306,7 @@ class SellingInQueryService
             ->table(DB::raw($this->productCoverageTable('mp')))
             ->join(
                 DB::raw($this->dwhTable('crm_mst_mappings') . ' as mc'),
-                fn ($j) => $j
+                fn($j) => $j
                     ->on('mp.id_coverage', '=', DB::raw('mc.id_coverage COLLATE utf8mb4_0900_ai_ci'))
                     ->whereNull('mc.deleted_at')
                     ->where('mc.is_active', true)

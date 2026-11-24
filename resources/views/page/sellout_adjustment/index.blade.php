@@ -2,24 +2,24 @@
 
 @section('content')
     <!-- Stat Cards Summary -->
-    <div class="row" id="statsContainer">
-        <div class="col-xl-3 col-lg-6 col-md-6 col-sm-6">
+    <div class="row mb-3 mb-md-4" id="statsContainer">
+        <div class="col-12 col-sm-6 col-xl-3 mb-3 mb-xl-0">
             <x-stat-card title="TOTAL TRANSAKSI" value="{{ number_format($totalData, 0, ',', '.') }}" subtitle="Bulan Berjalan"
                 subtitleColor="text-primary" icon="far fa-folder-open" color="primary" id="cardTotalData">
             </x-stat-card>
         </div>
-        <div class="col-xl-3 col-lg-6 col-md-6 col-sm-6">
+        <div class="col-12 col-sm-6 col-xl-3 mb-3 mb-xl-0">
             <x-stat-card title="TOTAL NETTO" value="Rp {{ number_format($totalNetto, 0, ',', '.') }}"
                 subtitle="Bulan Berjalan" subtitleColor="text-success" icon="fas fa-coins" color="success"
                 id="cardTotalNetto">
             </x-stat-card>
         </div>
-        <div class="col-xl-3 col-lg-6 col-md-6 col-sm-6">
+        <div class="col-12 col-sm-6 col-xl-3 mb-3 mb-sm-0">
             <x-stat-card title="DIVISI REGULER" value="{{ number_format($countReguler, 0, ',', '.') }}" subtitle="Transaksi"
                 subtitleColor="text-info" icon="fas fa-layer-group" color="info" id="cardCountReguler">
             </x-stat-card>
         </div>
-        <div class="col-xl-3 col-lg-6 col-md-6 col-sm-6">
+        <div class="col-12 col-sm-6 col-xl-3 mb-0">
             <x-stat-card title="DIVISI CMA" value="{{ number_format($countCma, 0, ',', '.') }}" subtitle="Transaksi"
                 subtitleColor="text-warning" icon="fas fa-check-circle" color="warning" id="cardCountCma">
             </x-stat-card>
@@ -28,9 +28,9 @@
 
     <!-- Filter Bar Component -->
     <x-filter-bar :pilars="$pilarOptions" :distributors="$distOptions" title="Adjust Data Sellout"
-        subtitle="Filter data sellout berdasarkan periode dan produk" icon="fa-sliders-h"
-        :show-header="false" :show-bulan="false" :show-tahun="false" :show-period="true" :show-distributor="false" :show-pilar="false"
-        :show-reset="true" id-period="filter_period" id-start-date="filter_start_date" id-end-date="filter_end_date"
+        subtitle="Filter data sellout berdasarkan periode dan produk" icon="fa-sliders-h" :show-header="false"
+        :show-bulan="false" :show-tahun="false" :show-period="true" :show-distributor="false" :show-pilar="false" :show-reset="true"
+        id-period="filter_period" id-start-date="filter_start_date" id-end-date="filter_end_date"
         id-distributor="filter_dist" id-pilar="filter_pilar" id-apply="btnApplyFilter" id-reset="btnResetFilter"
         selected-start-date="{{ $startOfMonth }}" selected-end-date="{{ $endOfMonth }}">
 
@@ -43,8 +43,7 @@
 
     <!-- DataTable Card -->
     <x-datatable-card title="Data Sellout & Penyesuaian Divisi"
-        subtitle="Kelola dan ubah divisi data transaksi sellout secara single maupun bulk"
-        table-id="tblSelloutAdjustment">
+        subtitle="Kelola dan ubah divisi data transaksi sellout secara single maupun bulk" table-id="tblSelloutAdjustment">
         <x-slot name="beforeTable">
             <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 p-3 bg-light rounded">
                 <div class="d-flex align-items-center mb-2 mb-md-0">
@@ -109,6 +108,7 @@
             }
         };
     </script>
-    <script src="{{ asset('js/sellout_adjustment/index.js') }}?v={{ filemtime(public_path('js/sellout_adjustment/index.js')) }}">
+    <script
+        src="{{ asset('js/sellout_adjustment/index.js') }}?v={{ filemtime(public_path('js/sellout_adjustment/index.js')) }}">
     </script>
 @endpush

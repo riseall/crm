@@ -163,7 +163,6 @@
 .aqi-marker-badge:hover {
     transform: scale(1.22);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.40);
-    z-index: 9999 !important;
 }
 
 .aqi-marker-badge.text-dark-contrast {
@@ -171,14 +170,6 @@
 }
 
 /* ===== Popup Styling ===== */
-.leaflet-popup-pane {
-    z-index: 700 !important;
-}
-
-.leaflet-popup {
-    z-index: 701 !important;
-}
-
 .visit-popup {
     min-width: 220px;
     font-family: inherit;
@@ -186,6 +177,33 @@
 
 .visit-popup .border-bottom {
     border-bottom: 1px solid #eef2f7 !important;
+}
+
+.visit-popup-doctor-list {
+    max-height: 120px;
+    overflow-y: auto;
+    padding-right: 4px;
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 #f1f5f9;
+}
+
+.visit-popup-doctor-list::-webkit-scrollbar {
+    width: 6px;
+    display: block;
+}
+
+.visit-popup-doctor-list::-webkit-scrollbar-track {
+    background: #f1f5f9;
+    border-radius: 4px;
+}
+
+.visit-popup-doctor-list::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 4px;
+}
+
+.visit-popup-doctor-list::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
 }
 
 /* ===== Modern Modal Detail Styling ===== */
@@ -343,3 +361,50 @@
     padding: 12px 16px !important;
     vertical-align: middle;
 }
+
+/* ===== Fullscreen Card & Map Styling ===== */
+#cardVisitMap:fullscreen,
+#cardVisitMap:-webkit-full-screen,
+#cardVisitMap:-moz-full-screen,
+#cardVisitMap:-ms-fullscreen {
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    background: #ffffff !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    z-index: 99999 !important;
+}
+
+#cardVisitMap:fullscreen .card-header,
+#cardVisitMap:-webkit-full-screen .card-header {
+    flex: 0 0 auto !important;
+    padding: 12px 24px !important;
+    background: #ffffff !important;
+    border-bottom: 1px solid #ebedf3 !important;
+}
+
+#cardVisitMap:fullscreen .card-body,
+#cardVisitMap:-webkit-full-screen .card-body {
+    flex: 1 1 auto !important;
+    padding: 12px 20px 20px 20px !important;
+    height: calc(100vh - 65px) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    position: relative !important;
+    overflow: hidden !important;
+}
+
+#cardVisitMap:fullscreen #visitMap,
+#cardVisitMap:-webkit-full-screen #visitMap {
+    height: 100% !important;
+    width: 100% !important;
+    flex: 1 1 auto !important;
+    border-radius: 8px !important;
+}
+
+/* .leaflet-control-fullscreen-btn:hover #iconMapFullscreen {
+    color: #3699ff !important;
+} */

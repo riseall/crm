@@ -3,10 +3,12 @@
 namespace App\Services;
 
 use App\Http\Requests\DashboardFilterRequest;
+use App\Models\MPart;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class SelloutQueryService
@@ -14,8 +16,22 @@ class SelloutQueryService
     private const CONN_DWH = 'db_dwh';
     private const CONN_AUTH = 'mysql';
     private const CACHE_TTL = 300;
-    private const CACHE_VERSION = 'v21';
+    private const CACHE_VERSION = 'v23';
     private const SUMMARY_TABLE = 'crm_sellout_summary';
+    private const CANONICAL_PILAR_MAP = [
+        'ETHICOM'   => 'ETHICOM',
+        'ETHI-KOM'  => 'ETHICOM',
+        'ETHI KOM'  => 'ETHICOM',
+        'ETHIPROM'  => 'ETHIPROM',
+        'ETHI-PROM' => 'ETHIPROM',
+        'ETHI PROM' => 'ETHIPROM',
+        'OGB'       => 'OGB',
+        'GENERIK'   => 'OGB',
+        'OTC'       => 'OTC',
+        'EXPORT'    => 'EXPORT',
+        'ALKES'     => 'ALKES',
+        'TOLL IN'   => 'TOLL IN',
+    ];
 
     private function dwhDatabaseName(): string
     {
@@ -68,6 +84,49 @@ class SelloutQueryService
         return strtoupper(trim($pilar));
     }
 
+    /**
+     * Map berbagai varian penulisan pilar menjadi label kanonik (Ethi-KOM, Ethi-PROM, OGB, OTC, dst).
+     */
+    public function canonicalPilar(?string $pilar): string
+    {
+        $trimmed = trim((string) $pilar);
+        if ($trimmed === '') {
+            return 'LAINNYA';
+        }
+
+        $upper = strtoupper($trimmed);
+        return self::CANONICAL_PILAR_MAP[$upper] ?? $trimmed;
+    }
+
+    /**
+     * Ekspansi input filter pilar ke seluruh alias yang tersimpan di tabel summary/TOP.
+     *
+     * @param array $pilars
+     * @return array
+     */
+    public function expandPilarFilterValues(array $pilars): array
+    {
+        $expanded = [];
+        foreach ($pilars as $pilar) {
+            $normalized = $this->normalizePilarValue((string) $pilar);
+            if ($normalized === null) {
+                continue;
+            }
+
+            $canonical = self::CANONICAL_PILAR_MAP[$normalized] ?? $normalized;
+            $expanded[] = $normalized;
+            $expanded[] = $canonical;
+
+            foreach (self::CANONICAL_PILAR_MAP as $variant => $target) {
+                if ($target === $canonical) {
+                    $expanded[] = $variant;
+                }
+            }
+        }
+
+        return array_values(array_unique($expanded));
+    }
+
     // -------------------------------------------------------
     // STANDARD JOINS - Direct join dari summary table via id_konversi
     // -------------------------------------------------------
@@ -77,7 +136,7 @@ class SelloutQueryService
             ->leftJoin(DB::raw($this->dwhTable('crm_mst_cust') . ' as master'), 'so.id_konversi', '=', 'master.id_konversi')
             ->leftJoin(DB::raw($this->dwhTable('crm_mst_cust_cov') . ' as mo'), function ($join) {
                 $join->on('so.id_konversi', '=', 'mo.id_konversi')
-                     ->whereRaw($this->pilarMatchSql('so.pilar_sub', 'mo.pilar'));
+                    ->whereRaw($this->pilarMatchSql('so.pilar_sub', 'mo.pilar'));
             });
     }
 
@@ -115,10 +174,10 @@ class SelloutQueryService
                 $q->whereNull('mc.valid_from')
                     ->orWhereRaw('so.tgl_faktur >= mc.valid_from');
             })
-            ->where(function ($q) {
-                $q->whereNull('mc.valid_to')
-                    ->orWhereRaw('so.tgl_faktur <= mc.valid_to');
-            });
+                ->where(function ($q) {
+                    $q->whereNull('mc.valid_to')
+                        ->orWhereRaw('so.tgl_faktur <= mc.valid_to');
+                });
         };
     }
 
@@ -166,7 +225,8 @@ class SelloutQueryService
         $isUnmappedOnly = ($coverageId === 'UNMAPPED' || $request->get('coverage_id') === 'UNMAPPED');
 
         $user = auth()->user();
-        $needsOutletFilter = ($user && !$this->coverageAccess->isGlobalAccessUser($user))
+        $isProductManager = $user && $user->hasRole('Product Manager');
+        $needsOutletFilter = ($user && !$this->coverageAccess->isGlobalAccessUser($user) && !$isProductManager)
             || $request->filled('level')
             || $request->filled('coverage_nik')
             || ($coverageId !== null && trim($coverageId) !== '');
@@ -221,7 +281,7 @@ class SelloutQueryService
         } elseif ($isUnmappedOnly) {
             $query->where(function ($q) {
                 $q->whereNull('mc.id_coverage')
-                  ->orWhereNull('mo.id_coverage');
+                    ->orWhereNull('mo.id_coverage');
             });
         } elseif ($coverageId !== null && trim($coverageId) !== '') {
             $query->where('mc.id_coverage', $coverageId);
@@ -313,7 +373,8 @@ class SelloutQueryService
         $isUnmappedOnly = ($coverageId === 'UNMAPPED' || $request->get('coverage_id') === 'UNMAPPED');
 
         $user = auth()->user();
-        $needsOutletFilter = ($user && !$this->coverageAccess->isGlobalAccessUser($user))
+        $isProductManager = $user && $user->hasRole('Product Manager');
+        $needsOutletFilter = ($user && !$this->coverageAccess->isGlobalAccessUser($user) && !$isProductManager)
             || $request->filled('level')
             || $request->filled('coverage_nik')
             || ($coverageId !== null && trim($coverageId) !== '');
@@ -353,7 +414,7 @@ class SelloutQueryService
         } elseif ($isUnmappedOnly) {
             $query->where(function ($q) {
                 $q->whereNull('mc.id_coverage')
-                  ->orWhereNull('mo.id_coverage');
+                    ->orWhereNull('mo.id_coverage');
             });
         } elseif ($coverageId !== null && trim($coverageId) !== '') {
             $query->where('mc.id_coverage', $coverageId);
@@ -441,6 +502,16 @@ class SelloutQueryService
     public function applyTopMarketingScope(Builder $query, DashboardFilterRequest $request): void
     {
         $user = auth()->user();
+        if ($user && $user->hasRole('Product Manager')) {
+            $user->loadMissing('coverages');
+            $pmCov = $user->coverages->first();
+            $pmId = $pmCov ? (string) $pmCov->id_coverage : null;
+            if ($pmId) {
+                $query->where('top.pm', $pmId);
+            }
+            return;
+        }
+
         if ($user && !$this->coverageAccess->isGlobalAccessUser($user)) {
             $roots = $this->coverageAccess->rootCoverages($user);
 
@@ -452,10 +523,10 @@ class SelloutQueryService
             $query->where(function ($q) use ($roots) {
                 foreach ($roots as $root) {
                     $q->orWhere('top.mr', 'like', $root . '%')
-                      ->orWhere('top.am', $root)
-                      ->orWhere('top.sam', $root)
-                      ->orWhere('top.rm', $root)
-                      ->orWhere('top.gm', $root);
+                        ->orWhere('top.am', $root)
+                        ->orWhere('top.sam', $root)
+                        ->orWhere('top.rm', $root)
+                        ->orWhere('top.gm', $root);
                 }
             });
         }
@@ -464,10 +535,10 @@ class SelloutQueryService
             $covId = $request->get('coverage_id');
             $query->where(function ($q) use ($covId) {
                 $q->where('top.mr', 'like', $covId . '%')
-                  ->orWhere('top.am', $covId)
-                  ->orWhere('top.sam', $covId)
-                  ->orWhere('top.rm', $covId)
-                  ->orWhere('top.gm', $covId);
+                    ->orWhere('top.am', $covId)
+                    ->orWhere('top.sam', $covId)
+                    ->orWhere('top.rm', $covId)
+                    ->orWhere('top.gm', $covId);
             });
         }
 
@@ -485,10 +556,10 @@ class SelloutQueryService
                 $query->where(function ($q) use ($nikCoverages) {
                     foreach ($nikCoverages as $covId) {
                         $q->orWhere('top.mr', 'like', $covId . '%')
-                          ->orWhere('top.am', $covId)
-                          ->orWhere('top.sam', $covId)
-                          ->orWhere('top.rm', $covId)
-                          ->orWhere('top.gm', $covId);
+                            ->orWhere('top.am', $covId)
+                            ->orWhere('top.sam', $covId)
+                            ->orWhere('top.rm', $covId)
+                            ->orWhere('top.gm', $covId);
                     }
                 });
             }
@@ -511,7 +582,16 @@ class SelloutQueryService
             $this->applyTopMarketingScope($query, $request);
         }
 
-        $this->applyGlobalFilters($query, $request, 'top.pilar', null, 'top.kode_ph');
+        $this->applyGlobalFilters(
+            $query,
+            $request,
+            'top.pilar',
+            null,
+            'top.kode_ph',
+            'top.divisi',
+            'top.region',
+            'top'
+        );
 
         return $query;
     }
@@ -560,7 +640,7 @@ class SelloutQueryService
         END";
 
         $user = auth()->user();
-        $isGlobal = $user && $this->coverageAccess->isGlobalAccessUser($user);
+        $isGlobal = $user && ($this->coverageAccess->isGlobalAccessUser($user) || $user->hasRole('Product Manager'));
 
         $query = DB::connection(self::CONN_DWH)
             ->table(self::SUMMARY_TABLE . ' as so')
@@ -663,6 +743,24 @@ class SelloutQueryService
             );
     }
 
+    /**
+     * Bagian parameter filter yang dipakai bersama oleh cacheKey & annualCacheKey.
+     */
+    private function commonFilterCacheParts(DashboardFilterRequest $request): array
+    {
+        return [
+            $request->get('level', ''),
+            json_encode($request->get('pilar', [])),
+            json_encode($request->get('distributor', [])),
+            json_encode($request->get('divisi', [])),
+            json_encode($request->get('region', [])),
+            json_encode($request->get('pm', [])),
+            json_encode($request->get('product', [])),
+            json_encode($request->get('employee', [])),
+            $request->get('coverage_id', ''),
+        ];
+    }
+
     public function cacheKey(string $prefix, DashboardFilterRequest $request, ?string $extra = null): string
     {
         /** @var \App\Models\User */
@@ -671,18 +769,16 @@ class SelloutQueryService
             ? ($user->id . '|' . $user->nik . '|' . $user->getRoleNames()->sort()->implode(','))
             : 'guest';
 
-        $params = [
-            self::CACHE_VERSION,
-            $userKey,
-            $request->startDate(),
-            $request->endDate(),
-            $request->get('level', ''),
-            json_encode($request->get('pilar', [])),
-            json_encode($request->get('distributor', [])),
-            json_encode($request->get('product', [])),
-            $request->get('coverage_id', ''),
-            $extra ?? '',
-        ];
+        $params = array_merge(
+            [
+                self::CACHE_VERSION,
+                $userKey,
+                $request->startDate(),
+                $request->endDate(),
+            ],
+            $this->commonFilterCacheParts($request),
+            [$extra ?? '']
+        );
 
         return 'dashboard:' . $prefix . ':' . md5(implode('|', $params));
     }
@@ -695,17 +791,15 @@ class SelloutQueryService
             ? ($user->id . '|' . $user->nik . '|' . $user->getRoleNames()->sort()->implode(','))
             : 'guest';
 
-        $params = [
-            self::CACHE_VERSION,
-            $userKey,
-            $request->tahun(),
-            $request->get('level', ''),
-            json_encode($request->get('pilar', [])),
-            json_encode($request->get('distributor', [])),
-            json_encode($request->get('product', [])),
-            $request->get('coverage_id', ''),
-            $extra ?? '',
-        ];
+        $params = array_merge(
+            [
+                self::CACHE_VERSION,
+                $userKey,
+                $request->tahun(),
+            ],
+            $this->commonFilterCacheParts($request),
+            [$extra ?? '']
+        );
 
         return 'dashboard:' . $prefix . ':' . md5(implode('|', $params));
     }
@@ -735,17 +829,347 @@ class SelloutQueryService
         return self::LEVEL_ORDER[$idx + 1] ?? null;
     }
 
-    public function applyGlobalFilters(Builder $query, DashboardFilterRequest $request, string $pilarCol = 'so.pilar_sub', ?string $distCol = 'so.dist', ?string $prodCol = 'so.code_prod_ph'): void
+    /**
+     * Ambil opsi filter dashboard (divisi, region, pm, employee) sesuai cakupan akses user.
+     */
+    public function getDashboardFilterOptions(?User $user = null): array
     {
-        if ($request->filled('pilar')) {
-            $query->whereIn(
-                $pilarCol,
-                collect($request->input('pilar'))
-                    ->map(fn($pilar) => $this->normalizePilarValue($pilar))
+        $user = $user ?: Auth::user();
+        $isGlobal = $this->coverageAccess->isGlobalAccessUser($user);
+        $isPmRole = $user && $user->hasRole('Product Manager');
+        $roots = $this->coverageAccess->rootCoverages($user);
+
+        $scopeKey = $isGlobal
+            ? 'global'
+            : (($isPmRole ? 'pm:' : 'cov:') . md5(implode(',', $roots)));
+
+        return Cache::remember(
+            'dashboard:filter_options:' . self::CACHE_VERSION . ':' . $scopeKey,
+            self::CACHE_TTL,
+            function () use ($user, $isGlobal, $isPmRole, $roots) {
+                $regionalQuery = DB::connection(self::CONN_DWH)
+                    ->table('crm_mst_regional')
+                    ->where('is_active', 1)
+                    ->select('sub_divisi', 'regional')
+                    ->distinct();
+
+                if (!$isGlobal && !$isPmRole) {
+                    if (empty($roots)) {
+                        $regionalRows = collect();
+                    } else {
+                        // Region berada di kedalaman 2 (misal 2.4 atau 1.1); cocokkan level GM maupun ancestor user di bawahnya.
+                        $regionalQuery->where(function ($q) use ($roots) {
+                            foreach ($roots as $root) {
+                                $parts = explode('.', (string) $root);
+                                $prefix = count($parts) >= 2
+                                    ? ($parts[0] . '.' . $parts[1])
+                                    : (string) $root;
+
+                                $q->orWhere('id_coverage', $prefix)
+                                    ->orWhere('id_coverage', 'like', $prefix . '.%');
+                            }
+                        });
+                        $regionalRows = $regionalQuery->get();
+                    }
+                } else {
+                    $regionalRows = $regionalQuery->get();
+                }
+
+                $divisiOrder = ['REGULER' => 1, 'CMA' => 2];
+                $divisis = $regionalRows
+                    ->map(function ($row) {
+                        $sub = strtoupper(trim((string) $row->sub_divisi));
+                        if ($sub === '') {
+                            return null;
+                        }
+
+                        return strpos($sub, 'CMA') === 0 ? 'CMA' : $sub;
+                    })
+                    ->filter()
                     ->unique()
+                    ->sort(function ($a, $b) use ($divisiOrder) {
+                        $oa = $divisiOrder[$a] ?? 99;
+                        $ob = $divisiOrder[$b] ?? 99;
+
+                        return $oa === $ob ? strcmp($a, $b) : ($oa <=> $ob);
+                    })
+                    ->map(fn($div) => ['value' => $div, 'label' => $div])
                     ->values()
-                    ->all()
-            );
+                    ->all();
+
+                $regionMeta = [
+                    '1'              => ['order' => 1, 'label' => 'R1'],
+                    '2'              => ['order' => 2, 'label' => 'R2'],
+                    '3'              => ['order' => 3, 'label' => 'R3'],
+                    '4'              => ['order' => 4, 'label' => 'R4'],
+                    'CMA BARAT'      => ['order' => 5, 'label' => 'CMA BARAT'],
+                    'CMA TIMUR'      => ['order' => 6, 'label' => 'CMA TIMUR'],
+                    'OTC BARAT'      => ['order' => 7, 'label' => 'OTC BARAT'],
+                    'OTC TIMUR'      => ['order' => 8, 'label' => 'OTC TIMUR'],
+                    'MODERN CHANNEL' => ['order' => 9, 'label' => 'MODERN CHANNEL'],
+                ];
+
+                $regions = $regionalRows
+                    ->map(fn($row) => strtoupper(trim((string) $row->regional)))
+                    ->filter()
+                    ->unique()
+                    ->sort(function ($a, $b) use ($regionMeta) {
+                        $oa = $regionMeta[$a]['order'] ?? 99;
+                        $ob = $regionMeta[$b]['order'] ?? 99;
+
+                        return $oa === $ob ? strcmp($a, $b) : ($oa <=> $ob);
+                    })
+                    ->map(function ($reg) use ($regionMeta) {
+                        return [
+                            'value' => $reg,
+                            'label' => $regionMeta[$reg]['label'] ?? $reg,
+                        ];
+                    })
+                    ->values()
+                    ->all();
+
+                $pmQuery = DB::connection(self::CONN_DWH)
+                    ->table('crm_mst_mappings')
+                    ->where('cov_level_desc', 'PM')
+                    ->where('is_active', 1)
+                    ->whereNull('deleted_at');
+
+                if ($isPmRole && !$isGlobal) {
+                    $pmQuery->whereIn('id_coverage', !empty($roots) ? $roots : ['__no_match__']);
+                }
+
+                $pmRows = $pmQuery->get(['id_coverage', 'cov_nik', 'cov_desc']);
+                $pmNiks = $pmRows->pluck('cov_nik')->filter()->unique()->values()->all();
+                $pmUsers = !empty($pmNiks)
+                    ? User::whereIn('nik', $pmNiks)->pluck('name', 'nik')->all()
+                    : [];
+
+                $pms = $pmRows
+                    ->map(function ($pm) use ($pmUsers) {
+                        $covId = (string) $pm->id_coverage;
+                        $nik = trim((string) $pm->cov_nik);
+                        $name = ($nik !== '' && isset($pmUsers[$nik]) && trim((string) $pmUsers[$nik]) !== '')
+                            ? trim((string) $pmUsers[$nik])
+                            : (trim((string) $pm->cov_desc) ?: ('PM ' . $covId));
+
+                        return [
+                            'value' => $covId,
+                            'label' => "{$name}",
+                        ];
+                    })
+                    ->sort(fn($a, $b) => strcasecmp($a['label'], $b['label']))
+                    ->values()
+                    ->all();
+
+                $empQuery = DB::connection(self::CONN_DWH)
+                    ->table('crm_mst_mappings')
+                    ->where('is_active', 1)
+                    ->whereNull('deleted_at')
+                    ->where('cov_level_desc', '!=', 'PM')
+                    ->where('id_coverage', '!=', '3')
+                    ->where('id_coverage', 'not like', '3.%')
+                    ->whereNotNull('cov_nik')
+                    ->where('cov_nik', '!=', '');
+
+                if (!$isGlobal && !$isPmRole) {
+                    if (empty($roots)) {
+                        $empQuery->whereRaw('1 = 0');
+                    } else {
+                        $this->applyCoveragePrefixFilter($empQuery, 'id_coverage', $roots);
+                    }
+                }
+
+                $empRows = $empQuery->get(['cov_nik', 'cov_level', 'cov_level_desc', 'cov_desc']);
+                $empNiks = $empRows->pluck('cov_nik')->map(fn($v) => trim((string) $v))->filter()->unique()->values()->all();
+                $empUsers = !empty($empNiks)
+                    ? User::whereIn('nik', $empNiks)->pluck('name', 'nik')->all()
+                    : [];
+
+                $employees = $empRows
+                    ->groupBy(fn($row) => trim((string) $row->cov_nik))
+                    ->map(function ($group, $nik) use ($empUsers) {
+                        $first = $group->first();
+                        $name = (isset($empUsers[$nik]) && trim((string) $empUsers[$nik]) !== '')
+                            ? trim((string) $empUsers[$nik])
+                            : (trim((string) ($first ? $first->cov_desc : '')) ?: $nik);
+
+                        $levels = $group
+                            ->map(function ($r) {
+                                $lvl = $this->numToLevel((string) $r->cov_level);
+                                if ($lvl !== 'Unknown' && $lvl !== 'Unmapped') {
+                                    return $lvl;
+                                }
+
+                                return trim((string) $r->cov_level_desc);
+                            })
+                            ->filter()
+                            ->unique()
+                            ->implode('/');
+
+                        return [
+                            'value' => (string) $nik,
+                            'label' => "{$name}",
+                        ];
+                    })
+                    ->sort(fn($a, $b) => strcasecmp($a['label'], $b['label']))
+                    ->values()
+                    ->all();
+
+                $prodQuery = MPart::select('pt_ph as value', 'pt_desc as label')
+                    ->whereNotNull('pt_ph')
+                    ->where('pt_ph', '!=', '');
+
+                if ($isPmRole && !empty($roots)) {
+                    $pmProds = DB::connection(self::CONN_DWH)
+                        ->table('crm_mst_products')
+                        ->whereIn('id_coverage', $roots)
+                        ->whereNull('deleted_at')
+                        ->pluck('pt_ph')
+                        ->filter()
+                        ->unique()
+                        ->all();
+
+                    $prodQuery->whereIn('pt_ph', !empty($pmProds) ? $pmProds : ['__none__']);
+                }
+
+                $products = $prodQuery
+                    ->groupBy('pt_ph', 'pt_desc')
+                    ->orderBy('label')
+                    ->get()
+                    ->map(fn($p) => ['value' => (string) $p->value, 'label' => (string) $p->label])
+                    ->values()
+                    ->all();
+
+                return [
+                    'divisis'   => $divisis,
+                    'regions'   => $regions,
+                    'pms'       => $pms,
+                    'employees' => $employees,
+                    'products'  => $products,
+                ];
+            }
+        );
+    }
+
+    /**
+     * Perluas kode region agar cocok antara crm_sellout_summary.regional ('1') dan crm_top_marketing.region ('R1'/'1').
+     */
+    public function expandRegionValues(array $regions): array
+    {
+        $aliasMap = [
+            '1'              => ['1', 'R1'],
+            'R1'             => ['1', 'R1'],
+            '2'              => ['2', 'R2'],
+            'R2'             => ['2', 'R2'],
+            '3'              => ['3', 'R3'],
+            'R3'             => ['3', 'R3'],
+            '4'              => ['4', 'R4'],
+            'R4'             => ['4', 'R4'],
+            'MODERN CHANNEL' => ['MODERN CHANNEL', 'MODERN OUTLET'],
+            'MODERN OUTLET'  => ['MODERN CHANNEL', 'MODERN OUTLET'],
+        ];
+
+        $expanded = [];
+        foreach ($regions as $region) {
+            $norm = strtoupper(trim((string) $region));
+            if ($norm === '' || $norm === 'ALL') {
+                continue;
+            }
+            if (isset($aliasMap[$norm])) {
+                foreach ($aliasMap[$norm] as $alias) {
+                    $expanded[] = $alias;
+                }
+            } else {
+                $expanded[] = $norm;
+            }
+        }
+
+        return array_values(array_unique($expanded));
+    }
+
+    private function productCodesForCoverages(array $coverageIds): array
+    {
+        if (empty($coverageIds)) {
+            return [];
+        }
+
+        return DB::connection(self::CONN_DWH)
+            ->table('crm_mst_products')
+            ->whereIn('id_coverage', $coverageIds)
+            ->whereNull('deleted_at')
+            ->pluck('pt_ph')
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    private function coverageIdsForEmployeeNiks(array $niks): array
+    {
+        if (empty($niks)) {
+            return [];
+        }
+
+        return DB::connection(self::CONN_DWH)
+            ->table('crm_mst_mappings')
+            ->whereIn('cov_nik', $niks)
+            ->where('is_active', 1)
+            ->whereNull('deleted_at')
+            ->where('cov_level_desc', '!=', 'PM')
+            ->where('id_coverage', '!=', '3')
+            ->where('id_coverage', 'not like', '3.%')
+            ->pluck('id_coverage')
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    private function applyCoveragePrefixFilter(Builder $query, string $column, array $coverageIds): void
+    {
+        $query->where(function ($q) use ($column, $coverageIds) {
+            foreach ($coverageIds as $covId) {
+                $q->orWhere($column, $covId)
+                    ->orWhere($column, 'like', $covId . '.%');
+            }
+        });
+    }
+
+    public function applyGlobalFilters(
+        Builder $query,
+        DashboardFilterRequest $request,
+        string $pilarCol = 'so.pilar_sub',
+        ?string $distCol = 'so.dist',
+        ?string $prodCol = 'so.code_prod_ph',
+        ?string $divisiCol = 'so.divisi',
+        ?string $regionCol = 'so.regional',
+        string $targetType = 'sellout'
+    ): void {
+        $user = auth()->user();
+        if ($user && $user->hasRole('Product Manager') && $prodCol) {
+            $user->loadMissing('coverages');
+            $pmCov = $user->coverages->first();
+            $pmId = $pmCov ? (string) $pmCov->id_coverage : null;
+            if ($pmId) {
+                $pmProducts = $this->productCodesForCoverages([$pmId]);
+                $query->whereIn($prodCol, !empty($pmProducts) ? $pmProducts : ['__no_match__']);
+            }
+        }
+
+        if ($request->filled('pilar')) {
+            $rawPilars = (array) $request->input('pilar');
+            $filterValues = $targetType === 'top'
+                ? $this->expandPilarFilterValues($rawPilars)
+                : collect($rawPilars)
+                ->map(fn($pilar) => $this->normalizePilarValue($pilar))
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+
+            if (!empty($filterValues)) {
+                $query->whereIn($pilarCol, $filterValues);
+            }
         }
 
         if ($distCol && $request->filled('distributor')) {
@@ -754,6 +1178,81 @@ class SelloutQueryService
 
         if ($prodCol && $request->filled('product')) {
             $query->whereIn($prodCol, $request->input('product'));
+        }
+
+        if ($divisiCol && $request->filled('divisi')) {
+            $divisis = collect((array) $request->input('divisi'))
+                ->map(fn($v) => strtoupper(trim((string) $v)))
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+
+            if (!empty($divisis)) {
+                $query->whereIn($divisiCol, $divisis);
+            }
+        }
+
+        if ($regionCol && $request->filled('region')) {
+            $regions = $this->expandRegionValues((array) $request->input('region'));
+            if (!empty($regions)) {
+                $query->whereIn($regionCol, $regions);
+            }
+        }
+
+        if ($request->filled('pm')) {
+            $pmIds = collect((array) $request->input('pm'))
+                ->map(fn($v) => trim((string) $v))
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+
+            if (!empty($pmIds)) {
+                if ($targetType === 'top') {
+                    $query->whereIn('top.pm', $pmIds);
+                } elseif ($prodCol) {
+                    $pmProducts = $this->productCodesForCoverages($pmIds);
+                    $query->whereIn($prodCol, !empty($pmProducts) ? $pmProducts : ['__no_match__']);
+                }
+            }
+        }
+
+        if ($request->filled('employee')) {
+            $empNiks = collect((array) $request->input('employee'))
+                ->map(fn($v) => trim((string) $v))
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+
+            if (!empty($empNiks)) {
+                $covPrefixes = $this->coverageIdsForEmployeeNiks($empNiks);
+
+                if (empty($covPrefixes)) {
+                    $query->whereRaw('1 = 0');
+                } elseif ($targetType === 'top') {
+                    $query->where(function ($q) use ($covPrefixes) {
+                        foreach ($covPrefixes as $covId) {
+                            $q->orWhere('top.mr', $covId)
+                                ->orWhere('top.mr', 'like', $covId . '.%')
+                                ->orWhere('top.am', $covId)
+                                ->orWhere('top.sam', $covId)
+                                ->orWhere('top.rm', $covId)
+                                ->orWhere('top.gm', $covId);
+                        }
+                    });
+                } else {
+                    $query->whereExists(function ($exists) use ($covPrefixes) {
+                        $exists->select(DB::raw(1))
+                            ->from(DB::raw($this->dwhTable('crm_mst_cust_cov') . ' as mo_emp'))
+                            ->whereColumn('mo_emp.id_konversi', 'so.id_konversi')
+                            ->whereRaw($this->pilarMatchSql('so.pilar_sub', 'mo_emp.pilar'))
+                            ->whereNull('mo_emp.deleted_at');
+                        $this->applyCoveragePrefixFilter($exists, 'mo_emp.id_coverage', $covPrefixes);
+                    });
+                }
+            }
         }
     }
 
@@ -764,7 +1263,7 @@ class SelloutQueryService
             ->whereIn('so.id_outlet', $outletIds)
             ->join('crm_mst_cust_cov as mo', function ($join) {
                 $join->on('so.id_konversi', '=', 'mo.id_konversi')
-                     ->whereRaw($this->pilarMatchSql('so.pilar_sub', 'mo.pilar'));
+                    ->whereRaw($this->pilarMatchSql('so.pilar_sub', 'mo.pilar'));
             })
             ->leftJoin('crm_mst_mappings as mc', function ($join) {
                 $join->on('mo.id_coverage', '=', 'mc.id_coverage')
@@ -856,7 +1355,7 @@ class SelloutQueryService
             'CMA TIMUR' => ['keys' => ['CMA TIMUR'], 'coverage_id' => '1.2', 'label' => 'CMA TIMUR', 'desc' => 'CMA Timur'],
             'OTC BARAT' => ['keys' => ['OTC BARAT'], 'coverage_id' => '1.4', 'label' => 'OTC BARAT', 'desc' => 'OTC Barat'],
             'OTC TIMUR' => ['keys' => ['OTC TIMUR'], 'coverage_id' => '1.4', 'label' => 'OTC TIMUR', 'desc' => 'OTC Timur'],
-            'MODERN OUTLET' => ['keys' => ['MODERN CHANNEL', 'MODERN OUTLET', 'MMR'], 'coverage_id' => '1.3', 'label' => 'MODERN OUTLET', 'desc' => 'Modern Outlet'],
+            'MODERN CHANNEL' => ['keys' => ['MODERN CHANNEL', 'MODERN OUTLET', 'MMR'], 'coverage_id' => '1.3', 'label' => 'MODERN CHANNEL', 'desc' => 'Modern Channel'],
         ];
 
         [$start, $end] = $this->normalizeDateRange([$request->startDate(), $request->endDate()]);
@@ -907,8 +1406,59 @@ class SelloutQueryService
             ->flip()
             ->all();
 
+        $expandedFilterRegions = $request->filled('region')
+            ? $this->expandRegionValues((array) $request->input('region'))
+            : [];
+        $filterDivisis = $request->filled('divisi')
+            ? collect((array) $request->input('divisi'))
+            ->map(fn($v) => strtoupper(trim((string) $v)))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all()
+            : [];
+        $hasEmployeeFilter = $request->filled('employee');
+        $employeeCovPrefixes = $hasEmployeeFilter
+            ? $this->coverageIdsForEmployeeNiks(
+                collect((array) $request->input('employee'))
+                    ->map(fn($v) => trim((string) $v))
+                    ->filter()
+                    ->unique()
+                    ->values()
+                    ->all()
+            )
+            : [];
+        if ($hasEmployeeFilter && empty($employeeCovPrefixes)) {
+            return collect();
+        }
+
         $results = [];
         foreach ($regionConfigs as $code => $cfg) {
+            if (!empty($expandedFilterRegions) && empty(array_intersect($cfg['keys'], $expandedFilterRegions))) {
+                continue;
+            }
+            if (!empty($filterDivisis)) {
+                $regionDivisi = strpos($cfg['coverage_id'], '2.') === 0 ? 'REGULER' : 'CMA';
+                if (!in_array($regionDivisi, $filterDivisis, true)) {
+                    continue;
+                }
+            }
+            if ($hasEmployeeFilter) {
+                $matchesEmployee = false;
+                foreach ($employeeCovPrefixes as $empCov) {
+                    if (
+                        $empCov === $cfg['coverage_id']
+                        || strpos($empCov, $cfg['coverage_id'] . '.') === 0
+                        || strpos($cfg['coverage_id'], $empCov . '.') === 0
+                    ) {
+                        $matchesEmployee = true;
+                        break;
+                    }
+                }
+                if (!$matchesEmployee) {
+                    continue;
+                }
+            }
             $realVal = 0.0;
             foreach ($cfg['keys'] as $key) {
                 if (isset($realRows[$key])) {
@@ -954,17 +1504,37 @@ class SelloutQueryService
 
     public function achievementByPm(DashboardFilterRequest $request): \Illuminate\Support\Collection
     {
-        $pmMappings = DB::connection(self::CONN_DWH)
+        $user = auth()->user();
+        $pmQuery = DB::connection(self::CONN_DWH)
             ->table('crm_mst_mappings')
             ->where('cov_level_desc', 'PM')
-            ->whereNull('deleted_at')
-            ->orderBy('id_coverage')
-            ->get();
+            ->whereNull('deleted_at');
+
+        if ($user && $user->hasRole('Product Manager')) {
+            $user->loadMissing('coverages');
+            $pmCov = $user->coverages->first();
+            $pmId = $pmCov ? (string) $pmCov->id_coverage : null;
+            if ($pmId) {
+                $pmQuery->where('id_coverage', $pmId);
+            }
+        } elseif ($request->filled('pm')) {
+            $pmIds = collect((array) $request->input('pm'))
+                ->map(fn($v) => trim((string) $v))
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+            if (!empty($pmIds)) {
+                $pmQuery->whereIn('id_coverage', $pmIds);
+            }
+        }
+
+        $pmMappings = $pmQuery->orderBy('id_coverage')->get();
 
         $niks = $pmMappings->pluck('cov_nik')->filter()->unique()->values()->all();
         $users = !empty($niks) ? User::whereIn('nik', $niks)->pluck('name', 'nik')->all() : [];
 
-        $topQuery = $this->topMarketingBaseQuery($request);
+        $topQuery = $this->topMarketingBaseQuery($request, false);
         $topRows = $topQuery->selectRaw("TRIM(top.pm) as pm, SUM(top.val_net) as total_top")
             ->whereNotNull('top.pm')
             ->where('top.pm', '!=', '')
@@ -1021,28 +1591,8 @@ class SelloutQueryService
         $mappingsQuery = DB::connection(self::CONN_DWH)
             ->table('crm_mst_mappings')
             ->where('cov_level', $targetNum)
+            ->where('id_coverage', 'like', $parentCoverageId . '.%')
             ->whereNull('deleted_at');
-
-        if ($targetLevel === 'AM') {
-            $amInTop = DB::connection(self::CONN_DWH)
-                ->table('crm_top_marketing')
-                ->where('sam', $parentCoverageId)
-                ->pluck('am')
-                ->unique()
-                ->values()
-                ->all();
-
-            $mappingsQuery->where(function ($q) use ($parentCoverageId, $amInTop) {
-                $q->where('id_coverage', 'like', $parentCoverageId . '.%');
-                if (!empty($amInTop)) {
-                    $q->orWhereIn('id_coverage', $amInTop);
-                }
-            });
-        } elseif ($targetLevel === 'MR') {
-            $mappingsQuery->where('id_coverage', 'like', $parentCoverageId . '.%');
-        } else {
-            $mappingsQuery->where('id_coverage', 'like', $parentCoverageId . '.%');
-        }
 
         $mappings = $mappingsQuery->orderBy('id_coverage')->get();
         if ($mappings->isEmpty()) {
@@ -1066,6 +1616,7 @@ class SelloutQueryService
         $levelCol = strtolower($targetLevel);
         $topRows = $this->topMarketingBaseQuery($request)
             ->whereNotNull('top.' . $levelCol)
+            ->where('top.' . $levelCol, 'like', $parentCoverageId . '.%')
             ->selectRaw("TRIM(top.{$levelCol}) as cov_id, SUM(top.val_net) as total_top")
             ->groupBy(DB::raw("TRIM(top.{$levelCol})"))
             ->pluck('total_top', 'cov_id');
@@ -1095,6 +1646,7 @@ class SelloutQueryService
                     $j->on('so.id_konversi', '=', 'mo.id_konversi')
                         ->whereRaw($this->pilarMatchSql('so.pilar_sub', 'mo.pilar'));
                 })
+                ->where('mo.id_coverage', 'like', $parentCoverageId . '.%')
                 ->whereBetween('so.tgl_faktur', [$start, $end]);
 
             $this->applyGlobalFilters($realQuery, $request, 'so.pilar_sub', 'so.dist', 'so.code_prod_ph');
@@ -1103,8 +1655,8 @@ class SelloutQueryService
                 SUBSTRING_INDEX(mo.id_coverage, '.', 4) as cov_id,
                 SUM(so.netto) as total_netto
             ")
-            ->groupBy(DB::raw("SUBSTRING_INDEX(mo.id_coverage, '.', 4)"))
-            ->pluck('total_netto', 'cov_id');
+                ->groupBy(DB::raw("SUBSTRING_INDEX(mo.id_coverage, '.', 4)"))
+                ->pluck('total_netto', 'cov_id');
         } else {
             $realQuery = DB::connection(self::CONN_DWH)
                 ->table(self::SUMMARY_TABLE . ' as so')
@@ -1121,8 +1673,8 @@ class SelloutQueryService
                 SUBSTRING_INDEX(mo.id_coverage, '.', 3) as cov_id,
                 SUM(so.netto) as total_netto
             ")
-            ->groupBy(DB::raw("SUBSTRING_INDEX(mo.id_coverage, '.', 3)"))
-            ->pluck('total_netto', 'cov_id');
+                ->groupBy(DB::raw("SUBSTRING_INDEX(mo.id_coverage, '.', 3)"))
+                ->pluck('total_netto', 'cov_id');
         }
 
         $results = [];
@@ -1252,9 +1804,11 @@ class SelloutQueryService
                         || strpos(mb_strtolower((string) $prod->code), $needle) !== false;
                 });
 
-                if (strpos(mb_strtolower((string) $pm->name), $needle) !== false
+                if (
+                    strpos(mb_strtolower((string) $pm->name), $needle) !== false
                     || strpos(mb_strtolower((string) $pm->code), $needle) !== false
-                    || $matchingProds->isNotEmpty()) {
+                    || $matchingProds->isNotEmpty()
+                ) {
                     $results[] = (object) [
                         'pm_name'      => $pm->name,
                         'product_name' => $matchingProds->isNotEmpty() ? $matchingProds->first()->name : '-',
@@ -1280,7 +1834,7 @@ class SelloutQueryService
                     $q->whereIn('cov_nik', $matchingNiks);
                 }
                 $q->orWhere('cov_desc', 'like', "%{$needle}%")
-                  ->orWhere('id_coverage', 'like', "%{$needle}%");
+                    ->orWhere('id_coverage', 'like', "%{$needle}%");
             })
             ->whereNull('deleted_at')
             ->get();

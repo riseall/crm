@@ -1,24 +1,23 @@
 @extends('layouts.app', ['title' => 'Product'])
 
 @section('content')
-    <div class="row">
-
-        <div class="col-xl col-lg-6 col-md-6 col-sm-6">
+    <div class="row mb-3 mb-md-4">
+        <div class="col-12 col-sm-6 col-xl-3 mb-3 mb-xl-0">
             <x-stat-card title="TOTAL PRODUK PHAPROS" value="{{ $totalData }}" subtitle="Entitas"
                 subtitleColor="text-primary" icon="far fa-folder-open" color="primary">
             </x-stat-card>
         </div>
-        <div class="col-xl col-lg-6 col-md-6 col-sm-6">
+        <div class="col-12 col-sm-6 col-xl-3 mb-3 mb-xl-0">
             <x-stat-card title="TOTAL PRODUK DISTRIBUTOR" value="{{ $totalProdDist }}" subtitle="Entitas"
                 subtitleColor="text-success" icon="far fa-folder-open" color="success">
             </x-stat-card>
         </div>
-        <div class="col-xl col-lg-6 col-md-6 col-sm-6">
+        <div class="col-12 col-sm-6 col-xl-3 mb-3 mb-sm-0">
             <x-stat-card title="DATA COVERAGE BARU" value="{{ $newData }}" subtitle="(7 Hari Terakhir)"
                 subtitleColor="text-info" icon="far fa-file-alt" color="info">
             </x-stat-card>
         </div>
-        <div class="col-xl col-lg-6 col-md-6 col-sm-6">
+        <div class="col-12 col-sm-6 col-xl-3 mb-0">
             <x-stat-card title="PERUBAHAN HARI INI" value="{{ $updatedToday }}" subtitle="Updates"
                 subtitleColor="text-warning" icon="fas fa-history" color="warning">
             </x-stat-card>
@@ -68,4 +67,3 @@
     </script>
     <script src="{{ asset('js/product/index.js') }}?v={{ filemtime(public_path('js/product/index.js')) }}"></script>
 @endpush
-

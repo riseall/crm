@@ -236,7 +236,7 @@ Dashboard.Tables = (function ($, H) {
                     data: "mr",
                     render: function (v, t, r) {
                         if (r.is_unmapped === 1) {
-                            return '<span class="badge badge-warning mr-1">UNMAPPED</span><span class="text-danger font-italic font-weight-bold">' + (v || "Data Belum Termapping") + '</span>';
+                            return '<span class="text-danger font-italic font-weight-bold">Data Belum Termapping</span>';
                         }
                         if (!r.nik) {
                             return '<span class="text-danger font-italic font-weight-bold">' + (v || "NN") + '</span>';

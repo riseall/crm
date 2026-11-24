@@ -20,7 +20,7 @@ class SellingInController extends Controller
 
     public function __construct(SellingInService $service, SellingInQueryService $queryService)
     {
-        $this->middleware('auth');
+        $this->middleware(['auth', 'permission:view-selling-in']);
         $this->service = $service;
         $this->queryService = $queryService;
     }

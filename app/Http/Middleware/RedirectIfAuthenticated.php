@@ -23,6 +23,11 @@ class RedirectIfAuthenticated
 
         foreach ($guards as $guard) {
             if (Auth::guard($guard)->check()) {
+                $user = Auth::guard($guard)->user();
+                if ($user && $user->hasAnyRole(\App\Services\CoverageAccessService::MANAGEMENT_KP_ROLE_NAMES)) {
+                    return redirect()->route('performance-overview.index');
+                }
+
                 return redirect(RouteServiceProvider::HOME);
             }
         }

@@ -1,24 +1,24 @@
 @extends('layouts.app', ['title' => 'Top Marketing'])
 
 @section('content')
-    <div class="row">
-        <div class="col-xl-3 col-lg-6 col-md-6 col-sm-6">
+    <div class="row mb-3 mb-md-4">
+        <div class="col-12 col-sm-6 col-xl-3 mb-3 mb-xl-0">
             <x-stat-card title="TOTAL DATA" value="{{ number_format($totalData, 0, ',', '.') }}" subtitle="Baris"
                 subtitleColor="text-primary" icon="far fa-folder-open" color="primary">
             </x-stat-card>
         </div>
-        <div class="col-xl-3 col-lg-6 col-md-6 col-sm-6">
+        <div class="col-12 col-sm-6 col-xl-3 mb-3 mb-xl-0">
             <x-stat-card title="TARGET BULAN INI" value="{{ number_format($currentMonthValue, 0, ',', '.') }}"
                 subtitle="Val Nett" subtitleColor="text-success" icon="fas fa-chart-line" color="success">
             </x-stat-card>
         </div>
-        <div class="col-xl-3 col-lg-6 col-md-6 col-sm-6">
+        <div class="col-12 col-sm-6 col-xl-3 mb-3 mb-sm-0">
             <x-stat-card title="PERIODE TERBARU"
                 value="{{ $latestPeriod ? \Carbon\Carbon::create((int) $latestPeriod->tahun, (int) $latestPeriod->bulan, 1)->translatedFormat('M Y') : '-' }}"
                 subtitle="Data" subtitleColor="text-info" icon="far fa-calendar-alt" color="info">
             </x-stat-card>
         </div>
-        <div class="col-xl-3 col-lg-6 col-md-6 col-sm-6">
+        <div class="col-12 col-sm-6 col-xl-3 mb-0">
             <x-stat-card title="UPDATE TERAKHIR"
                 value="{{ $latestUpload ? \Carbon\Carbon::parse($latestUpload)->format('d/m/Y') : '-' }}" subtitle="Upload"
                 subtitleColor="text-warning" icon="fas fa-history" color="warning">
@@ -29,7 +29,7 @@
     <x-datatable-card title="Top Marketing" subtitle="Upload dan monitoring target top marketing per bulan"
         table-id="table_top_marketing">
         <x-slot name="beforeTable">
-            <div class="row align-items-end mb-5">
+            <div class="row align-items-end mb-3 mb-md-4">
                 <div class="col-md-3">
                     <label>Periode</label>
                     <input type="text" class="form-control top-marketing-monthpicker" id="filter_periode"
@@ -128,4 +128,3 @@
     <script src="{{ asset('js/top_marketing/index.js') }}?v={{ filemtime(public_path('js/top_marketing/index.js')) }}">
     </script>
 @endpush
-

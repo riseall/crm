@@ -34,7 +34,7 @@ $(document).ready(function () {
 
     function initProductFilter() {
         var productFilter = $("#filter_product");
-        if (productFilter.length && routes.productLookup) {
+        if (productFilter.length && routes.productLookup && !productFilter.hasClass("selectpicker")) {
             productFilter.select2({
                 placeholder: "All",
                 closeOnSelect: false,
@@ -55,7 +55,7 @@ $(document).ready(function () {
         }
 
         var pmFilter = $("#filter_pm");
-        if (pmFilter.length && !pmFilter.hasClass("select2-hidden-accessible")) {
+        if (pmFilter.length && !pmFilter.hasClass("selectpicker") && !pmFilter.hasClass("select2-hidden-accessible")) {
             pmFilter.select2({
                 placeholder: "All",
                 closeOnSelect: false,
@@ -64,7 +64,7 @@ $(document).ready(function () {
         }
 
         var empFilter = $("#filter_employee");
-        if (empFilter.length && !empFilter.hasClass("select2-hidden-accessible")) {
+        if (empFilter.length && !empFilter.hasClass("selectpicker") && !empFilter.hasClass("select2-hidden-accessible")) {
             empFilter.select2({
                 placeholder: "All",
                 closeOnSelect: false,

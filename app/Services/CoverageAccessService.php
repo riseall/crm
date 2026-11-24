@@ -10,7 +10,17 @@ class CoverageAccessService
 {
     public const LEVEL_ORDER = ['GM', 'RM', 'SAM', 'AM', 'MR'];
 
-    private const GLOBAL_ROLE_NAMES = ['Super Admin', 'Admin IT', 'Marketing Insight', 'Direksi'];
+    public const GLOBAL_ROLE_NAMES = ['Super Admin', 'Admin IT', 'Marketing Insight', 'Direksi', 'Demand Planner'];
+    public const MANAGEMENT_KP_ROLE_NAMES = [
+        'Super Admin',
+        'Admin IT',
+        'Marketing Insight',
+        'Direksi',
+        'General Manager',
+        'Regional Manager',
+        'Product Manager',
+        'Demand Planner',
+    ];
     private const DRILLDOWN_RESTRICTED_ROLE_NAMES = [
         'Marketing Representative',
         'Medical Representative',
@@ -132,6 +142,10 @@ class CoverageAccessService
         }
 
         if ($this->isGlobalAccessUser($user)) {
+            return $query;
+        }
+
+        if ($user->hasRole('Product Manager')) {
             return $query;
         }
 

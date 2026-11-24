@@ -18,7 +18,7 @@
     @endpush
 @endif --}}
 
-<div class="card card-custom gutter-b datatable-card-responsive">
+<div {{ $attributes->merge(['class' => 'card card-custom gutter-b datatable-card-responsive']) }}>
     <div class="card-header flex-wrap border-0 pt-4 pb-3 pt-xl-5 pb-xl-5 px-4 px-xl-6">
         <div class="card-title">
             <h3 class="card-label font-size-h5 font-size-xl-h4">{{ $title }}
@@ -103,7 +103,7 @@
     </div>
 
     <div id="{{ $tableId }}_collapse" class="collapse {{ $collapsed ? '' : 'show' }}">
-        <div class="card-body pt-0">
+        <div class="card-body pt-0 px-4 px-xl-6 pb-4">
             @isset($beforeTable)
                 {{ $beforeTable }}
             @endisset

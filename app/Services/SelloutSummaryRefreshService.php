@@ -71,13 +71,16 @@ class SelloutSummaryRefreshService
             $chunkStart = $cursor->copy()->max($rangeStart);
             $chunkEnd = $cursor->copy()->endOfMonth()->min($rangeEnd);
 
+            $cStart = $chunkStart->toDateTimeString();
+            $cEnd = $chunkEnd->toDateTimeString();
+
             if ($progress) {
                 $progress($chunkStart->toDateString(), $chunkEnd->toDateString());
             }
 
-            $this->insertKftdSummary($chunkStart->toDateTimeString(), $chunkEnd->toDateTimeString());
-            $this->insertAamSummary($chunkStart->toDateTimeString(), $chunkEnd->toDateTimeString());
-            $this->insertMetdSummary($chunkStart->toDateTimeString(), $chunkEnd->toDateTimeString());
+            $this->insertKftdSummary($cStart, $cEnd);
+            $this->insertAamSummary($cStart, $cEnd);
+            $this->insertMetdSummary($cStart, $cEnd);
 
             $cursor->addMonthNoOverflow()->startOfMonth();
         }
@@ -155,7 +158,7 @@ class SelloutSummaryRefreshService
      */
     private function insertMetdSummary(string $start, string $end): void
     {
-        $cbgPhFallback = "COALESCE({$this->utf8Key('cbg.id_cbg_ph')}, {$this->utf8Key('m.kode_cbg_ph')})";
+        $cbgPhFallback = "COALESCE(cbg.id_cbg_ph, {$this->utf8Key('m.kode_cbg_ph')})";
 
         $this->executeSummaryInsert([
             'source' => 'METD',
@@ -198,12 +201,12 @@ class SelloutSummaryRefreshService
         $filterDist = $config['filter_dist'];
         $s = $config['select'];
 
-        $segDistJoin  = $filterDist ? "{$this->utf8Key('seg.dist')} = '{$source}' AND " : '';
-        $vpDistJoin   = $filterDist ? "{$this->utf8Key('vp.dist')} = '{$source}' AND " : '';
-        $cbgDistJoin  = $filterDist ? "{$this->utf8Key('cbg.dist')} = '{$source}' AND " : '';
-        $custDistJoin = $filterDist ? "{$this->utf8Key('TRIM(cd.dist)')} = '{$source}' AND " : '';
+        $segDistJoin  = $filterDist ? "seg.dist = '{$source}' AND " : '';
+        $vpDistJoin   = $filterDist ? "vp.dist = '{$source}' AND " : '';
+        $cbgDistJoin  = $filterDist ? "cbg.dist = '{$source}' AND " : '';
+        $custDistJoin = $filterDist ? "cd.dist = '{$source}' AND " : '';
 
-        $regCbgPhExpr = $config['reg_cbg_ph_override'] ?? $this->utf8Key('cbg.id_cbg_ph');
+        $regCbgPhExpr = $config['reg_cbg_ph_override'] ?? 'cbg.id_cbg_ph';
 
         $whereClause = "{$alias}.{$dateCol} BETWEEN ? AND ?";
         if (!empty($config['where'])) {
@@ -235,9 +238,9 @@ class SelloutSummaryRefreshService
                 {$idCbgPhSelect},
                 {$s['id_outlet']} AS id_outlet,
                 cd.id_konversi AS id_konversi,
-                {$s['nama_outlet']} AS nama_outlet,
+                COALESCE(NULLIF(cust.nama_outlet, ''), {$s['nama_outlet']}) AS nama_outlet,
                 {$s['segment_dist']} AS segment_dist,
-                seg.segment_mi AS segment_mi,
+                COALESCE(NULLIF(cust.segment, ''), seg.segment_mi) AS segment_mi,
                 {$s['code_product']} AS code_product,
                 vp.pt_ph AS code_prod_ph,
                 vp.pt_desc AS `desc`,
@@ -259,26 +262,39 @@ class SelloutSummaryRefreshService
             FROM {$table} AS {$alias}
 
             LEFT JOIN crm_mst_cust_dist AS cd
-                ON {$custDistJoin}{$this->utf8Key('TRIM(cd.id_outlet)')} = {$this->utf8Key("TRIM({$s['id_outlet']})")}
-                AND {$this->utf8Key('TRIM(cd.id_cbg)')} = {$this->utf8Key("TRIM({$s['id_cbg']})")}
+                ON {$custDistJoin}cd.id_outlet = {$this->utf8Key("TRIM({$s['id_outlet']})")}
+                AND cd.id_cbg = {$this->utf8Key("TRIM({$s['id_cbg']})")}
+
+            LEFT JOIN crm_mst_cust AS cust
+                ON cust.id_konversi = cd.id_konversi
 
             LEFT JOIN mst_segment AS seg
-                ON {$segDistJoin}{$this->utf8Key('seg.segment_dist')} = {$this->utf8Key($s['segment_dist'])}
+                ON {$segDistJoin}seg.segment_dist = {$this->utf8Key($s['segment_dist'])}
 
             LEFT JOIN v_pt_mstr_dist AS vp
-                ON {$vpDistJoin}{$this->utf8Key('vp.pt_dist')} = {$this->utf8Key($s['code_product'])}
+                ON {$vpDistJoin}vp.pt_dist = {$this->utf8Key($s['code_product'])}
 
             LEFT JOIN crm_mst_sub_div AS sub
-                ON {$this->utf8Key('sub.segment_mi')} = {$this->utf8Key('seg.segment_mi')}
-                AND {$this->utf8Key('sub.pilar_sub')} = {$this->utf8Key('vp.pilar_sub')}
+                ON sub.segment_mi = COALESCE(
+                    CASE
+                        WHEN cust.segment LIKE 'RS.%' THEN 'HOS'
+                        WHEN cust.segment = 'TDR.PST' THEN 'TDR'
+                        WHEN cust.segment = 'INS.PST' OR cust.segment = 'PEHA' THEN 'INS'
+                        ELSE NULLIF(cust.segment, '')
+                    END,
+                    seg.segment_mi
+                )
+                AND sub.pilar_sub = vp.pilar_sub
                 AND sub.is_active = 1
 
             LEFT JOIN mst_cbg_dist_new AS cbg
-                ON {$cbgDistJoin}{$this->utf8Key('cbg.kode_cbg_dist')} = {$this->utf8Key($s['id_cbg'])}
+                ON {$cbgDistJoin}cbg.kode_cbg_dist = {$this->utf8Key($s['id_cbg'])}
+                AND cbg.is_active = 1
+                AND cbg.deleted_at IS NULL
 
             LEFT JOIN crm_mst_regional AS reg
-                ON {$this->utf8Key('reg.sub_divisi')} = {$this->utf8Key('sub.sub_divisi')}
-                AND {$this->utf8Key('reg.id_cbg_ph')} = {$regCbgPhExpr}
+                ON reg.sub_divisi = sub.sub_divisi
+                AND reg.id_cbg_ph = {$regCbgPhExpr}
                 AND reg.is_active = 1
 
             WHERE {$whereClause}

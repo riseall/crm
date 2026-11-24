@@ -1,28 +1,27 @@
 @extends('layouts.app', ['title' => 'Outlet'])
 
 @push('styles')
-    <link rel="stylesheet"
-        href="{{ asset('css/outlet/modal.css') }}?v={{ filemtime(public_path('css/outlet/modal.css')) }}">
+    <link rel="stylesheet" href="{{ asset('css/outlet/modal.css') }}?v={{ filemtime(public_path('css/outlet/modal.css')) }}">
 @endpush
 
 @section('content')
-    <div class="row mb-3">
-        <div class="col-xl-3 col-lg-6 col-md-6 col-sm-6 mb-3">
+    <div class="row mb-3 mb-md-4">
+        <div class="col-12 col-sm-6 col-xl-3 mb-3 mb-xl-0">
             <x-stat-card title="total master outlet" value="{{ $totalData }}" subtitle="Entitas di Coverage"
                 subtitleColor="text-primary" icon="far fa-folder-open" color="primary">
             </x-stat-card>
         </div>
-        <div class="col-xl-3 col-lg-6 col-md-6 col-sm-6 mb-3">
+        <div class="col-12 col-sm-6 col-xl-3 mb-3 mb-xl-0">
             <x-stat-card title="outlet tercoverage" value="{{ $totalTercoverage }}" subtitle="Sudah memiliki Sales Rep"
                 subtitleColor="text-info" icon="far fa-file-alt" color="info">
             </x-stat-card>
         </div>
-        <div class="col-xl-3 col-lg-6 col-md-6 col-sm-6 mb-3">
+        <div class="col-12 col-sm-6 col-xl-3 mb-3 mb-sm-0">
             <x-stat-card title="outlet belum tercoverage" value="{{ $totalBelumCoverage }}"
                 subtitle="Master belum ada Sales Rep" subtitleColor="text-danger" icon="far fa-file-excel" color="danger">
             </x-stat-card>
         </div>
-        <div class="col-xl-3 col-lg-6 col-md-6 col-sm-6 mb-3">
+        <div class="col-12 col-sm-6 col-xl-3 mb-0">
             <x-stat-card title="sellout belum termapping" value="{{ $totalUnmappedSellout }}" subtitle="Perlu Dipetakan"
                 subtitleColor="text-danger" icon="fas fa-exclamation-triangle" color="danger">
             </x-stat-card>

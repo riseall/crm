@@ -100,9 +100,39 @@ $(document).ready(function() {
     let showMarkers = true;
     let tblVisit = null;
 
+    initOutletFilter();
     initMap();
     initDatatable();
     loadVisitData();
+
+    function initOutletFilter() {
+        const $outlet = $('#filter_outlet');
+        if (!$outlet.length) return;
+
+        $outlet.select2({
+            placeholder: 'All',
+            allowClear: true,
+            width: '100%',
+            dropdownAutoWidth: false,
+            ajax: {
+                url: (config.routes && config.routes.outletLookup) ? config.routes.outletLookup : '/visits/outlet-lookup',
+                dataType: 'json',
+                delay: 250,
+                data: function(params) {
+                    return {
+                        q: params.term || ''
+                    };
+                },
+                processResults: function(data) {
+                    return {
+                        results: data.results || []
+                    };
+                },
+                cache: true
+            },
+            minimumInputLength: 0
+        });
+    }
 
     function initMap() {
         // Fokus awal wilayah Indonesia / Jawa
@@ -154,8 +184,91 @@ $(document).ready(function() {
             }, 120);
         });
 
+        // Cegah scroll wheel / touchpad pada popup agar tidak memicu zoom pada peta Leaflet
+        map.on('popupopen', function(e) {
+            const popupEl = e.popup.getElement();
+            if (popupEl) {
+                L.DomEvent.disableScrollPropagation(popupEl);
+            }
+        });
+
+        // Kontrol Fullscreen tepat di bawah tombol Zoom (+ / -)
+        const FullscreenControl = L.Control.extend({
+            options: { position: 'topleft' },
+            onAdd: function() {
+                const container = L.DomUtil.create('div', 'leaflet-bar leaflet-control');
+                const btn = L.DomUtil.create('a', 'leaflet-control-fullscreen-btn', container);
+                btn.href = '#';
+                btn.title = 'Tampilan Layar Penuh (Fullscreen)';
+                btn.setAttribute('role', 'button');
+                btn.setAttribute('aria-label', 'Fullscreen');
+                btn.innerHTML = '<i class="fas fa-expand" id="iconMapFullscreen" style="line-height: inherit; color: #3F4254;"></i>';
+
+                L.DomEvent.disableClickPropagation(container);
+                L.DomEvent.on(btn, 'click', function(e) {
+                    L.DomEvent.stop(e);
+                    toggleMapFullscreen();
+                });
+
+                return container;
+            }
+        });
+        map.addControl(new FullscreenControl());
+
         setTimeout(() => map.invalidateSize(), 300);
     }
+
+    function isMapFullscreen() {
+        return !!(document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement);
+    }
+
+    function toggleMapFullscreen() {
+        const card = document.getElementById('cardVisitMap');
+        if (!card) return;
+
+        if (isMapFullscreen()) {
+            if (document.exitFullscreen) {
+                document.exitFullscreen();
+            } else if (document.webkitExitFullscreen) {
+                document.webkitExitFullscreen();
+            } else if (document.mozCancelFullScreen) {
+                document.mozCancelFullScreen();
+            } else if (document.msExitFullscreen) {
+                document.msExitFullscreen();
+            }
+        } else {
+            if (card.requestFullscreen) {
+                card.requestFullscreen();
+            } else if (card.webkitRequestFullscreen) {
+                card.webkitRequestFullscreen();
+            } else if (card.mozRequestFullScreen) {
+                card.mozRequestFullScreen();
+            } else if (card.msRequestFullscreen) {
+                card.msRequestFullscreen();
+            }
+        }
+    }
+
+    function updateFullscreenUI() {
+        const isFs = isMapFullscreen();
+        const icon = $('#iconMapFullscreen');
+        const btn = $('.leaflet-control-fullscreen-btn');
+        if (isFs) {
+            icon.removeClass('fa-expand').addClass('fa-compress');
+            btn.attr('title', 'Keluar Layar Penuh (Esc)');
+        } else {
+            icon.removeClass('fa-compress').addClass('fa-expand');
+            btn.attr('title', 'Tampilan Layar Penuh (Fullscreen)');
+        }
+        setTimeout(function() {
+            if (map) map.invalidateSize();
+        }, 150);
+    }
+
+    document.addEventListener('fullscreenchange', updateFullscreenUI);
+    document.addEventListener('webkitfullscreenchange', updateFullscreenUI);
+    document.addEventListener('mozfullscreenchange', updateFullscreenUI);
+    document.addEventListener('MSFullscreenChange', updateFullscreenUI);
 
     function initDatatable() {
         tblVisit = $('#tblVisit').DataTable({
@@ -193,7 +306,9 @@ $(document).ready(function() {
                 {
                     data: 'realisasi_selling_out',
                     className: 'text-right font-weight-bolder text-success font-size-sm',
-                    render: (d) => formatRupiah(d || 0)
+                    render: (d, t, r) => {
+                        return `<span title="Realisasi Selling Out Outlet: ${r.outlet || '-'}">${formatRupiah(d || 0)}</span>`;
+                    }
                 },
                 {
                     data: null,
@@ -211,17 +326,26 @@ $(document).ready(function() {
             footerCallback: function(row, data, start, end, display) {
                 const api = this.api();
 
-                // Akumulasi Total Kunjungan (hanya baris yang terfilter)
+                // 1. Akumulasi Total Kunjungan (seluruh baris terfilter berdasarkan kontribusi employee)
                 const totalKunjungan = api
                     .column(3, { search: 'applied' })
                     .data()
                     .reduce((sum, val) => sum + (Number(val) || 0), 0);
 
-                // Akumulasi Realisasi Selling Out (hanya baris yang terfilter)
-                const totalSellingOut = api
-                    .column(4, { search: 'applied' })
-                    .data()
-                    .reduce((sum, val) => sum + (Number(val) || 0), 0);
+                // 2. Akumulasi Realisasi Selling Out (de-duplikasi per outlet unik di antara baris yang terfilter)
+                const seenOutlets = {};
+                let totalSellingOut = 0;
+                api.rows({ search: 'applied' }).every(function() {
+                    const r = this.data();
+                    if (!r) return;
+                    const outletKey = (r.location_code && String(r.location_code).trim() !== '')
+                        ? String(r.location_code).trim()
+                        : (r.outlet || '');
+                    if (!seenOutlets[outletKey]) {
+                        seenOutlets[outletKey] = true;
+                        totalSellingOut += Number(r.realisasi_selling_out) || 0;
+                    }
+                });
 
                 $('#foot_total_kunjungan').text(totalKunjungan.toLocaleString('id-ID'));
                 $('#foot_total_selling_out').text(formatRupiah(totalSellingOut));
@@ -532,7 +656,8 @@ $(document).ready(function() {
             const tier = getVisitTier(item.total_kunjungan);
             const marker = L.marker([lat, lng], {
                 icon: buildAqiMarker(item, tier),
-                pane: 'markerPane'
+                pane: 'markerPane',
+                riseOnHover: true
             });
 
             // Lazy popup evaluation: only built when clicked!
@@ -567,11 +692,11 @@ $(document).ready(function() {
         let breakdownHtml = '';
         if (item.selling_breakdown) {
             const bd = item.selling_breakdown;
-            if (bd['Ethi-KOM'] > 0) {
-                breakdownHtml += `<div class="d-flex justify-content-between"><span>Ethi-KOM:</span> <span class="font-weight-bold text-dark">${formatRupiah(bd['Ethi-KOM'])}</span></div>`;
+            if (bd['ETHICOM'] > 0) {
+                breakdownHtml += `<div class="d-flex justify-content-between"><span>ETHICOM:</span> <span class="font-weight-bold text-dark">${formatRupiah(bd['ETHICOM'])}</span></div>`;
             }
-            if (bd['Ethi-PROM'] > 0) {
-                breakdownHtml += `<div class="d-flex justify-content-between"><span>Ethi-PROM:</span> <span class="font-weight-bold text-dark">${formatRupiah(bd['Ethi-PROM'])}</span></div>`;
+            if (bd['ETHIPROM'] > 0) {
+                breakdownHtml += `<div class="d-flex justify-content-between"><span>ETHIPROM:</span> <span class="font-weight-bold text-dark">${formatRupiah(bd['ETHIPROM'])}</span></div>`;
             }
             if (bd['OGB'] > 0) {
                 breakdownHtml += `<div class="d-flex justify-content-between"><span>OGB:</span> <span class="font-weight-bold text-dark">${formatRupiah(bd['OGB'])}</span></div>`;
@@ -593,7 +718,7 @@ $(document).ready(function() {
                 </div>
                 <div class="py-1 text-left">
                     <span class="text-muted font-size-xs font-weight-bold d-block mb-1">USER (DOKTER):</span>
-                    <div class="pl-2 small text-dark" style="max-height: 120px; overflow-y: auto;">
+                    <div class="pl-2 small text-dark visit-popup-doctor-list">
                         ${usersList}
                     </div>
                 </div>
@@ -684,13 +809,15 @@ $(document).ready(function() {
         loadVisitData();
     });
 
+    window.addEventListener('filter:reset', function(e) {
+        if (!e.detail || e.detail.id === 'btnResetVisit') {
+            $('#filter_divisi, #filter_level, #filter_employee, #filter_outlet').selectpicker('deselectAll');
+            loadVisitData();
+        }
+    });
+
     $('#btnResetVisit').on('click', function() {
-        $('#filter_start_date').val(config.today ? config.today.slice(0, 8) + '01' : '');
-        $('#filter_end_date').val(config.today || '');
-        $('#filter_divisi').val('All').selectpicker('refresh');
-        $('#filter_level').val('All').selectpicker('refresh');
-        $('#filter_employee').val('All').selectpicker('refresh');
-        $('#filter_outlet').val('All').selectpicker('refresh');
+        $('#filter_divisi, #filter_level, #filter_employee, #filter_outlet').selectpicker('deselectAll');
         loadVisitData();
     });
 

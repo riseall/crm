@@ -23,6 +23,14 @@ class DashboardService
         $this->coverageAccess = $coverageAccess;
     }
 
+    /**
+     * Ambil opsi filter dinamis (divisi, region, pm, employee) sesuai scope user.
+     */
+    public function getFilterOptions(?User $user = null): array
+    {
+        return $this->sellout->getDashboardFilterOptions($user);
+    }
+
     // -------------------------------------------------------
     // CACHE HELPER (untuk endpoint DataTables / Drilldown)
     // -------------------------------------------------------
@@ -121,10 +129,13 @@ class DashboardService
         $topValue = round((float) $this->sellout->topMarketingTarget($request));
         $today    = Carbon::today();
 
-        $period = CarbonPeriod::create(
-            Carbon::parse($request->startDate())->startOfDay(),
-            Carbon::parse($request->endDate())->startOfDay()
-        );
+        $startDate = Carbon::parse($request->startDate())->startOfDay();
+        $endDate   = Carbon::parse($request->endDate())->startOfDay();
+        if ($startDate->lte($today) && $endDate->gt($today)) {
+            $endDate = $today;
+        }
+
+        $period = CarbonPeriod::create($startDate, $endDate);
 
         $runningTotal = 0.0;
         foreach ($period as $date) {
@@ -132,14 +143,9 @@ class DashboardService
             $dailyNetto = $results->has($key) ? (float) $results[$key]->total_netto : 0.0;
             $runningTotal += $dailyNetto;
 
-            $labels[]  = $date->locale('id')->translatedFormat('d M');
-            $dataTop[] = $topValue;
-
-            if ($date->gt($today)) {
-                $dataReal[] = null;
-            } else {
-                $dataReal[] = round($runningTotal);
-            }
+            $labels[]   = $date->locale('id')->translatedFormat('d M');
+            $dataTop[]  = $topValue;
+            $dataReal[] = round($runningTotal);
         }
 
         return [
@@ -425,23 +431,7 @@ class DashboardService
 
                         $rm = isset($rmMap[$rmKey]) ? $rmMap[$rmKey] : '-';
                         $sam = isset($samMap[$samKey]) ? $samMap[$samKey] : '-';
-                        if ($sam === '-' && $rmKey) {
-                            foreach ($samMap as $k => $v) {
-                                if (strpos($k, $rmKey . '.') === 0) {
-                                    $sam = $v;
-                                    break;
-                                }
-                            }
-                        }
                         $am = isset($amMap[$amKey]) ? $amMap[$amKey] : '-';
-                        if ($am === '-' && $rmKey) {
-                            foreach ($amMap as $k => $v) {
-                                if (strpos($k, $rmKey . '.') === 0) {
-                                    $am = $v;
-                                    break;
-                                }
-                            }
-                        }
                     }
 
                     $real = (float) $row->total_netto;
