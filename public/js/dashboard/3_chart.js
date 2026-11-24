@@ -706,6 +706,8 @@ Dashboard.Charts = (function ($, H) {
                 }
             }
         });
+
+        $(window).on("resize", updateFinishLinePosition);
     }
 
     function setRaceMode(mode, syncTable) {
@@ -729,6 +731,7 @@ Dashboard.Charts = (function ($, H) {
     function fetchAndRenderRace(mode) {
         if (!chartAchievementRaceEl) return;
         chartAchievementRaceEl.innerHTML = '<div class="achievement-race__empty"><i class="fas fa-spinner fa-spin mr-2"></i>Memuat achievement...</div>';
+        updateFinishLinePosition();
 
         var raceUrl = routes.chartAchievementRace || routes.chartRace || (window.DashboardPage && window.DashboardPage.routes ? window.DashboardPage.routes.chartRace : null);
         if (!raceUrl) return;
@@ -741,6 +744,7 @@ Dashboard.Charts = (function ($, H) {
             renderAchievementRaceData(res);
         }).fail(function () {
             chartAchievementRaceEl.innerHTML = '<div class="achievement-race__empty text-danger">Gagal memuat achievement</div>';
+            updateFinishLinePosition();
         });
     }
 
@@ -748,6 +752,7 @@ Dashboard.Charts = (function ($, H) {
         if (!chartAchievementRaceEl) return;
         if (!res) {
             chartAchievementRaceEl.innerHTML = '<div class="achievement-race__empty">Data achievement belum tersedia</div>';
+            updateFinishLinePosition();
             return;
         }
 
@@ -785,13 +790,23 @@ Dashboard.Charts = (function ($, H) {
         var rows = res.data || [];
         if (!rows.length) {
             chartAchievementRaceEl.innerHTML = '<div class="achievement-race__empty">Data achievement belum tersedia</div>';
+            updateFinishLinePosition();
             return;
         }
 
         chartAchievementRaceEl.innerHTML = rows.map(function (row) {
             var achievement = Math.max(parseFloat(row.achievement) || 0, 0);
-            var width = Math.min(achievement, 100);
-            var markerLeft = Math.min(Math.max(width, 4), 100);
+            var width = 0;
+            if (achievement <= 0) {
+                width = 0;
+            } else if (achievement <= 100) {
+                width = (achievement / 100) * 75;
+            } else {
+                var excess = achievement - 100;
+                var bonus = 25 * (1 - (1 / (1 + (excess / 50))));
+                width = Math.min(75 + bonus, 100);
+            }
+            var markerLeft = achievement <= 0 ? 4 : Math.min(Math.max(width, 4), 100);
             var tier = getAchievementTier(achievement);
             var title = [
                 (row.name ? row.name + " (" + row.label + ")" : row.label),
@@ -815,6 +830,27 @@ Dashboard.Charts = (function ($, H) {
                 '</div>',
             ].join("");
         }).join("");
+
+        updateFinishLinePosition();
+        setTimeout(updateFinishLinePosition, 50);
+    }
+
+    function updateFinishLinePosition() {
+        if (!chartAchievementRaceEl) return;
+        var firstTrack = chartAchievementRaceEl.querySelector(".achievement-race__track");
+        var bodyEl = chartAchievementRaceEl.closest(".achievement-race__body");
+        var lineEl = $(".achievement-race__target-line, .achievement-race__target-label");
+        if (!firstTrack || !bodyEl) {
+            lineEl.hide();
+            return;
+        }
+        var bodyRect = bodyEl.getBoundingClientRect();
+        var trackRect = firstTrack.getBoundingClientRect();
+        if (trackRect.width <= 0) return;
+        lineEl.show();
+        var trackOffsetLeft = trackRect.left - bodyRect.left;
+        var finishPos = trackOffsetLeft + (trackRect.width * 0.75);
+        lineEl.css("left", finishPos + "px");
     }
 
     function getAchievementTier(achievement) {

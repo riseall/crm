@@ -71,7 +71,7 @@
                                 <div class="achievement-race__empty">Memuat achievement...</div>
                             </div>
                             <div class="achievement-race__target-line"></div>
-                            <div class="achievement-race__target-label">Finish</div>
+                            <div class="achievement-race__target-label">Finish (100%)</div>
                         </div>
                     </div>
                 </div>

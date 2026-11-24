@@ -116,32 +116,37 @@
 
 .achievement-race__body {
     position: relative;
-    padding-right: 38px;
+    padding-right: 14px;
 }
 
 .achievement-race__target-line {
     position: absolute;
     top: -6px;
     bottom: 4px;
-    left: 100%;
-    width: 18px;
+    left: 75%;
+    width: 14px;
     border: 1px solid #D1D5DB;
     border-radius: 2px;
     background:
-        repeating-conic-gradient(#111827 0% 25%, #FFFFFF 0% 50%) 50% / 10px 10px;
+        repeating-conic-gradient(#111827 0% 25%, #FFFFFF 0% 50%) 50% / 8px 8px;
     box-shadow: 0 2px 6px rgba(0, 0, 0, .12);
     transform: translateX(-50%);
+    z-index: 2;
+    pointer-events: none;
+    opacity: 0.85;
 }
 
 .achievement-race__target-label {
     position: absolute;
     top: -22px;
-    left: 100%;
+    left: 75%;
     transform: translateX(-50%);
     font-size: 10px;
-    font-weight: 600;
-    color: #B5B9C6;
+    font-weight: 700;
+    color: #4B5563;
     white-space: nowrap;
+    z-index: 2;
+    pointer-events: none;
 }
 
 .achievement-race__row {
@@ -195,6 +200,7 @@
     justify-content: flex-end;
     padding-right: 10px;
     transition: width .6s ease;
+    z-index: 1;
 }
 
 .achievement-race__bar--over {
@@ -251,6 +257,7 @@
     box-shadow: 0 2px 5px rgba(24, 28, 50, .12);
     border: 2px solid currentColor;
     transition: left .6s ease;
+    z-index: 3;
 }
 
 .achievement-race__marker i {
