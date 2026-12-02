@@ -88,47 +88,16 @@ Dashboard.Tables = (function ($, H) {
     }
 
     function renderActionButtons(row) {
-        var btns = [];
         var detailBase = window.DashboardPage && window.DashboardPage.routes ? window.DashboardPage.routes.detailAnggota : null;
-        var visitsBase = window.DashboardPage && window.DashboardPage.routes ? window.DashboardPage.routes.visitsDetail : null;
-        var historyBase = window.DashboardPage && window.DashboardPage.routes ? window.DashboardPage.routes.outletHistory : null;
 
         if (row.is_unmapped === 0 && row.nik) {
             var detailUrl = detailBase ? detailBase.replace(":nik", encodeURIComponent(row.nik)) : "/dashboard/anggota/" + encodeURIComponent(row.nik);
-            btns.push(
-                '<a href="' + detailUrl + '" class="btn btn-icon btn-sm btn-outline-primary font-weight-bolder mr-1" title="Detail Selling Out">' +
-                    '<i class="fas fa-store-alt"></i>' +
-                '</a>'
-            );
+            return '<a href="' + detailUrl + '" class="btn btn-icon btn-sm btn-outline-primary font-weight-bolder" title="Detail Selling Out">' +
+                '<i class="fas fa-store-alt"></i>' +
+            '</a>';
         }
 
-        if (row.nik) {
-            var visitsUrl = visitsBase ? visitsBase.replace(":nik", encodeURIComponent(row.nik)) : "/visits?nik=" + encodeURIComponent(row.nik);
-            btns.push(
-                '<a href="' + visitsUrl + '" class="btn btn-icon btn-sm btn-outline-info font-weight-bolder mr-1" title="Lihat detail kunjungan ' + (row.mr || "") + '">' +
-                    '<i class="fas fa-map-marked-alt"></i>' +
-                '</a>'
-            );
-        }
-
-        if (row.is_unmapped === 1 || !row.nik) {
-            var historyUrl = historyBase || "/outlet/history";
-            var params = [];
-            var filters = (H && typeof H.getFilters === "function") ? H.getFilters() : {};
-            if (filters.start_date) params.push("start_date=" + encodeURIComponent(filters.start_date));
-            if (filters.end_date) params.push("end_date=" + encodeURIComponent(filters.end_date));
-            var covId = row.coverage_id || "UNMAPPED";
-            params.push("coverage_id=" + encodeURIComponent(covId));
-            var fullHistoryUrl = historyUrl + (params.length ? "?" + params.join("&") : "");
-
-            btns.push(
-                '<a href="' + fullHistoryUrl + '" class="btn btn-icon btn-sm btn-outline-warning font-weight-bolder" title="Lihat Riwayat Outlet & Transaksi SO Unmapped">' +
-                    '<i class="fas fa-exclamation-triangle"></i>' +
-                '</a>'
-            );
-        }
-
-        return btns.length ? btns.join("") : '<span class="text-muted small">-</span>';
+        return '<span class="text-muted small">-</span>';
     }
 
     function initDataTable() {
@@ -152,7 +121,6 @@ Dashboard.Tables = (function ($, H) {
                         '<th class="text-right">Realisasi</th>',
                         '<th class="text-right">TOP</th>',
                         '<th class="text-center">Achievement</th>',
-                        '<th class="text-center">Aksi</th>',
                     '</tr>',
                 '</thead>',
                 '<tbody></tbody>',
@@ -162,7 +130,6 @@ Dashboard.Tables = (function ($, H) {
                         '<th class="text-right font-weight-bold" id="totalRealisasi">Rp 0</th>',
                         '<th class="text-right font-weight-bold" id="totalTop">Rp 0</th>',
                         '<th class="text-center font-weight-bold" id="totalAch">0,0%</th>',
-                        '<th></th>',
                     '</tr>',
                 '</tfoot>',
             ].join(""));
@@ -189,15 +156,6 @@ Dashboard.Tables = (function ($, H) {
                     className: "text-center text-nowrap",
                     render: function (v, t, r) {
                         return renderAchievementBadge(v, r.top);
-                    },
-                },
-                {
-                    data: "sku",
-                    orderable: false,
-                    searchable: false,
-                    className: "text-center text-nowrap",
-                    render: function () {
-                        return '<span class="text-muted small">-</span>';
                     },
                 },
             ];
