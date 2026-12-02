@@ -190,6 +190,7 @@ class DashboardSelloutTest extends TestCase
                 'cov_level_desc' => 'PM',
                 'cov_nik'        => 'PM01',
                 'cov_desc'       => 'PM ETHICOM',
+                'cov_ket_cbg'    => 'ETHICOM',
                 'is_active'      => 1,
             ],
             [
@@ -199,6 +200,7 @@ class DashboardSelloutTest extends TestCase
                 'cov_level_desc' => 'PM',
                 'cov_nik'        => 'PM01',
                 'cov_desc'       => 'PM ETHICOM OLD',
+                'cov_ket_cbg'    => null,
                 'is_active'      => 0,
             ],
             [
@@ -208,6 +210,7 @@ class DashboardSelloutTest extends TestCase
                 'cov_level_desc' => 'PM',
                 'cov_nik'        => 'PM_OLD',
                 'cov_desc'       => 'PM OGB OLD',
+                'cov_ket_cbg'    => null,
                 'is_active'      => 0,
             ],
         ]);
@@ -219,6 +222,7 @@ class DashboardSelloutTest extends TestCase
         $this->assertCount(1, $rows);
         $this->assertSame('3.11', $rows->first()->coverage_id);
         $this->assertSame('HENDRIZAL', $rows->first()->name);
+        $this->assertSame('ETHICOM', $rows->first()->cov_ket_cbg);
 
         // User Product Manager hanya melihat PM miliknya yang aktif.
         $pmRole = Role::create(['name' => 'Product Manager', 'guard_name' => 'web']);

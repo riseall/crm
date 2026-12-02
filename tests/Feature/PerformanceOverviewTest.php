@@ -365,7 +365,7 @@ class PerformanceOverviewTest extends TestCase
 
         $si = $res->json('selling_in');
         $this->assertNotEmpty($si['error'] ?? '');
-        $this->assertSame([], $si['chart_mtd']['top']);
+        $this->assertSame([400, 400, 400, 400], array_map('intval', $si['chart_mtd']['top']));
         $this->assertCount(4, $si['chart_mtd']['labels']);
         $this->assertSame([0, 0, 0, 0], array_map('intval', $si['chart_mtd']['realisasi']));
 

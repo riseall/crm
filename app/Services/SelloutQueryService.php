@@ -1414,6 +1414,7 @@ class SelloutQueryService
             $mapping = $mappings->firstWhere('id_coverage', $cfg['coverage_id']);
             $nik = $mapping ? $mapping->cov_nik : null;
             $name = ($nik && isset($users[$nik])) ? $users[$nik] : ($mapping ? $mapping->cov_desc : $cfg['desc']);
+            $ketCbg = ($mapping && trim((string) $mapping->cov_ket_cbg) !== '') ? trim((string) $mapping->cov_ket_cbg) : null;
 
             $ach = $topVal > 0 ? round(($realVal / $topVal) * 100, 2) : 0.0;
             $hasChildren = isset($hasChildrenSet[$cfg['coverage_id']]);
@@ -1427,6 +1428,7 @@ class SelloutQueryService
                 'name'         => $name ? $name : $cfg['label'],
                 'rm_name'      => $name ? $name : $cfg['label'],
                 'divisi'       => $mapping ? ($mapping->cov_divisi ? $mapping->cov_divisi : '-') : '-',
+                'cov_ket_cbg'  => $ketCbg,
                 'real'         => round($realVal),
                 'top'          => round($topVal),
                 'achievement'  => $ach,
@@ -1512,6 +1514,7 @@ class SelloutQueryService
                 'name'         => $name,
                 'pm_name'      => $name,
                 'divisi'       => $pm->cov_divisi ? $pm->cov_divisi : 'Marketing',
+                'cov_ket_cbg'  => trim((string) $pm->cov_ket_cbg) !== '' ? trim((string) $pm->cov_ket_cbg) : null,
                 'real'         => round($realVal),
                 'top'          => round($topVal),
                 'achievement'  => $ach,
@@ -1653,6 +1656,7 @@ class SelloutQueryService
                 'divisi'       => $m->cov_divisi ? $m->cov_divisi : '-',
                 'pilar'        => $m->cov_pilar ? $m->cov_pilar : '-',
                 'cov_desc'     => $m->cov_desc,
+                'cov_ket_cbg'  => trim((string) $m->cov_ket_cbg) !== '' ? trim((string) $m->cov_ket_cbg) : null,
                 'real'         => round($realVal),
                 'top'          => round($topVal),
                 'achievement'  => $ach,
