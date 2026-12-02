@@ -299,7 +299,7 @@ class DashboardService
             $effectiveMode = $roleCtx['default_mode'];
         }
 
-        $cacheKey = $this->sellout->cacheKey('race_v2_' . $effectiveMode . '_' . $roleCtx['category'] . '_' . ($roleCtx['coverage_id'] ? $roleCtx['coverage_id'] : 'all'), $request);
+        $cacheKey = $this->sellout->cacheKey('race_v3_' . $effectiveMode . '_' . $roleCtx['category'] . '_' . ($roleCtx['coverage_id'] ? $roleCtx['coverage_id'] : 'all'), $request);
 
         return Cache::remember($cacheKey, $this->sellout->cacheTtl(), function () use ($request, $roleCtx, $effectiveMode) {
             $data = collect();

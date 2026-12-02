@@ -810,8 +810,10 @@ Dashboard.Charts = (function ($, H) {
             }
             var markerLeft = achievement <= 0 ? 4 : Math.min(Math.max(width, 4), 100);
             var tier = getAchievementTier(achievement);
+            var displayName = row.name || row.label;
+            var parenText = row.cov_ket_cbg || (row.label && row.label !== displayName ? row.label : "");
             var title = [
-                (row.name ? row.name + " (" + row.label + ")" : row.label),
+                (parenText ? displayName + " (" + parenText + ")" : displayName),
                 "TOP: " + H.formatRupiah(row.top),
                 "REAL: " + H.formatRupiah(row.real),
                 "ACH: " + formatPercent(achievement),

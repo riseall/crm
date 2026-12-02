@@ -207,6 +207,8 @@ class PerformanceOverviewService
                 ->all()
             : [];
 
+        $mtdTopTotal = (float) array_sum($topStats['mtd_by_pilar']);
+
         try {
             $pilarExpr = $this->sellingInQuery->promoPilarSql('tr_promo');
             $nettoExpr = '(tr_price * (tr_qty * -1))';
@@ -248,7 +250,7 @@ class PerformanceOverviewService
                 $topStats['ytd_by_pilar'],
                 $topStats['mtd_by_pilar'],
                 $this->buildMonthlyComparisonChart($realByMonth, $topStats['monthly'], $period['year']),
-                $this->buildDailyChart($dailyByDate, $period['mtdStart'], $period['mtdEnd']),
+                $this->buildDailyChart($dailyByDate, $period['mtdStart'], $period['mtdEnd'], false, $mtdTopTotal),
                 $period['filterPilars']
             );
         } catch (\Throwable $e) {
@@ -263,7 +265,7 @@ class PerformanceOverviewService
                 $topStats['ytd_by_pilar'],
                 $topStats['mtd_by_pilar'],
                 $this->buildMonthlyComparisonChart([], $topStats['monthly'], $period['year']),
-                $this->buildDailyChart([], $period['mtdStart'], $period['mtdEnd']),
+                $this->buildDailyChart([], $period['mtdStart'], $period['mtdEnd'], false, $mtdTopTotal),
                 $period['filterPilars']
             );
             $fallback['error'] = 'Data Selling In gagal dimuat karena gangguan koneksi database EIS.';
