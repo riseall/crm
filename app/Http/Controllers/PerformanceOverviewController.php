@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\DashboardFilterRequest;
-use App\Services\CoverageAccessService;
 use App\Services\PerformanceOverviewService;
 use App\Services\SelloutQueryService;
 use Illuminate\Http\JsonResponse;
@@ -12,6 +11,8 @@ use Illuminate\View\View;
 
 class PerformanceOverviewController extends Controller
 {
+    private const ALLOWED_SECTIONS = ['selling_out', 'selling_in', 'stock'];
+
     private PerformanceOverviewService $overview;
     private SelloutQueryService $selloutQuery;
 
@@ -30,30 +31,39 @@ class PerformanceOverviewController extends Controller
     public function index(): View
     {
         return view('page.dashboard.performance_overview', [
-            'pilars' => ['ETHIPROM', 'ETHICOM', 'OGB', 'OTC'],
-            'months' => collect(range(1, 12))
-                ->mapWithKeys(fn($m) => [$m => date('F', mktime(0, 0, 0, $m, 1))])
-                ->toArray(),
-            'years'         => range(now()->year, now()->year - 3),
             'selectedMonth' => now()->month,
             'selectedYear'  => now()->year,
         ]);
     }
 
     /**
-     * Endpoint JSON terpadu untuk Selling Out, Selling In, dan Stock GPJ-Cabang.
+     * Endpoint JSON Performance Overview (mendukung parameter section agar section bisa dimuat paralel).
      */
     public function data(DashboardFilterRequest $request): JsonResponse
     {
+        $requestedSection = trim((string) $request->input('section', ''));
+        $section = in_array($requestedSection, self::ALLOWED_SECTIONS, true) ? $requestedSection : '';
+        $prefix = $section !== '' ? 'po_' . $section : 'performance_overview';
+
         $cacheKey = $this->selloutQuery->cacheKey(
-            'performance_overview',
+            $prefix,
             $request,
             $request->tahun() . '-' . $request->bulan()
         );
 
-        $payload = Cache::remember($cacheKey, $this->selloutQuery->cacheTtl(), function () use ($request) {
-            return $this->overview->getOverviewData($request);
-        });
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached)) {
+            return response()->json($cached);
+        }
+
+        $payload = $section !== ''
+            ? $this->overview->getSectionData($request, $section)
+            : $this->overview->getOverviewData($request);
+
+        // Jangan simpan response fallback saat DB EIS bermasalah agar retry berikutnya langsung mencoba ulang.
+        if (empty($payload['selling_in']['error'])) {
+            Cache::put($cacheKey, $payload, $this->selloutQuery->cacheTtl());
+        }
 
         return response()->json($payload);
     }

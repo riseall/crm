@@ -11,8 +11,12 @@
 
         <div class="section-divider {{ $loop->first ? 'mt-0' : 'mt-4 mt-lg-5' }} mb-3">
             <span class="section-divider-title">{{ $sec['title'] }}</span>
+            <span id="{{ $key }}SectionStatus" class="text-muted font-size-sm text-nowrap">
+                <span class="spinner-border spinner-border-sm text-primary mr-1" role="status" aria-hidden="true"></span>Memuat...
+            </span>
             <div class="section-divider-bar"></div>
         </div>
+        <div id="{{ $key }}ErrorAlert" class="alert alert-light-danger text-danger d-none mb-3 py-2 px-3 font-size-sm" role="alert"></div>
 
         {{-- 4 KPI Cards via <x-stat-card> native theme --}}
         <div class="row mb-3 mb-md-4">
@@ -52,7 +56,7 @@
                 <div class="card card-custom h-100">
                     <div class="card-header">
                         <div class="card-title">
-                            <h3 class="card-label font-size-h5">Tren MTD (Harian)</h3>
+                            <h3 class="card-label font-size-h5">{{ $key === 'so' ? 'Tren MTD (Harian Kumulatif)' : 'Tren MTD (Harian)' }}</h3>
                         </div>
                     </div>
                     <div class="card-body pt-2 pb-2 px-4">
@@ -95,8 +99,12 @@
     {{-- ================= SECTION 3: STOCK GPJ-CABANG ================= --}}
     <div class="section-divider mt-4 mt-lg-5 mb-3">
         <span class="section-divider-title">Stock GPJ-Cabang</span>
+        <span id="stockSectionStatus" class="text-muted font-size-sm text-nowrap">
+            <span class="spinner-border spinner-border-sm text-primary mr-1" role="status" aria-hidden="true"></span>Memuat...
+        </span>
         <div class="section-divider-bar"></div>
     </div>
+    <div id="stockErrorAlert" class="alert alert-light-danger text-danger d-none mb-3 py-2 px-3 font-size-sm" role="alert"></div>
 
     {{-- Top Full-Width Line Chart: STOCK GPJ vs STOCK CABANG --}}
     <div class="card card-custom mb-3 mb-md-4">

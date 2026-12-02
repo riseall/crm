@@ -3,9 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Services\CoverageAccessService;
+use App\Services\SelloutQueryService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Yajra\DataTables\Facades\DataTables;
 
@@ -352,7 +352,7 @@ class SelloutAdjustmentController extends Controller
             ]);
 
         if ($updated) {
-            Cache::flush();
+            SelloutQueryService::bumpCacheVersion('sellout');
             return response()->json([
                 'success' => true,
                 'message' => "Divisi transaksi sellout berhasil diubah menjadi '{$divisi}'.",
@@ -390,7 +390,7 @@ class SelloutAdjustmentController extends Controller
                 'updated_at' => Carbon::now(),
             ]);
 
-        Cache::flush();
+        SelloutQueryService::bumpCacheVersion('sellout');
 
         return response()->json([
             'success' => true,

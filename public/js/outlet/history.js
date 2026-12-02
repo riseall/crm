@@ -50,6 +50,18 @@ $(document).ready(function () {
         return '<span style="color: ' + color + '; font-weight: 800;">' + sign + num.toFixed(2) + '%</span>';
     }
 
+    function escapeHtml(val) {
+        return String(val == null ? '' : val).replace(/[&<>"']/g, function (ch) {
+            return {
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#39;'
+            }[ch];
+        });
+    }
+
     // Ambil parameter filter saat ini (hanya yang aktif)
     function getFilterParams() {
         var getVal = function (id) {
@@ -329,124 +341,185 @@ $(document).ready(function () {
         }
     }
 
-    // Memuat data ringkasan KPI, Charts, & Tabel OTR
-    function loadSummary(callback) {
-        var params = getFilterParams();
+    var summarySeq = 0;
+    var activeSummaryXhrs = [];
+
+    function renderGrowthSubtitle(elId, growthVal) {
+        var num = parseFloat(growthVal || 0);
+        var sign = num >= 0 ? '+' : '';
+        var color = num >= 0 ? '#1BC5BD' : '#F64E60';
+        $(elId).html('<span style="color: ' + color + '; font-weight: 700;">' + sign + num.toFixed(1) + '% dari 2025</span>');
+    }
+
+    function renderOtrTableAndGrowth(curr, prev) {
+        var o26Total = parseInt((curr.cards_curr && curr.cards_curr.otr_2026) || 0, 10);
+        var o25Total = parseInt(prev.otr_2025 || 0, 10);
+        var r26Total = parseFloat((curr.cards_curr && curr.cards_curr.real_2026) || 0);
+        var r25Total = parseFloat(prev.real_2025 || 0);
+
+        var growthOtr = o25Total > 0 ? ((o26Total - o25Total) / o25Total) * 100 : 0;
+        var growthReal = r25Total > 0 ? ((r26Total - r25Total) / r25Total) * 100 : 0;
+
+        renderGrowthSubtitle('#kpiOtrGrowth', growthOtr);
+        renderGrowthSubtitle('#kpiRealGrowth', growthReal);
+
+        var currMap = (curr.by_segment && !Array.isArray(curr.by_segment)) ? curr.by_segment : {};
+        var prevMap = (prev.by_segment && !Array.isArray(prev.by_segment)) ? prev.by_segment : {};
+        var segSet = {};
+        Object.keys(currMap).forEach(function (k) { segSet[k] = true; });
+        Object.keys(prevMap).forEach(function (k) { segSet[k] = true; });
+
+        var rows = [];
+        var sumOtr25 = 0;
+        var sumOtr26 = 0;
+
+        Object.keys(segSet).forEach(function (seg) {
+            var cItem = currMap[seg] || {};
+            var pItem = prevMap[seg] || {};
+            var o25 = parseInt(pItem.otr || 0, 10);
+            var o26 = parseInt(cItem.otr || 0, 10);
+            var r25 = parseFloat(pItem.real || 0);
+            var r26 = parseFloat(cItem.real || 0);
+
+            rows.push({
+                segment: seg,
+                otr_2025: o25,
+                otr_2026: o26,
+                growth_otr: o25 > 0 ? ((o26 - o25) / o25) * 100 : 0,
+                real_2025: r25,
+                real_2026: r26,
+                growth_real: r25 > 0 ? ((r26 - r25) / r25) * 100 : 0
+            });
+            sumOtr25 += o25;
+            sumOtr26 += o26;
+        });
+
+        rows.sort(function (a, b) { return b.real_2026 - a.real_2026; });
+
+        var htmlRows = '';
+        if (rows.length === 0) {
+            htmlRows = '<tr><td colspan="7" class="text-center py-4 text-muted font-weight-bold">Tidak ada data transaksi</td></tr>';
+        } else {
+            rows.forEach(function (r) {
+                htmlRows += '<tr>' +
+                    '<td class="font-weight-bold text-dark">' + escapeHtml(r.segment || '-') + '</td>' +
+                    '<td class="text-center">' + r.otr_2025.toLocaleString('id-ID') + '</td>' +
+                    '<td class="text-center font-weight-bold">' + r.otr_2026.toLocaleString('id-ID') + '</td>' +
+                    '<td class="text-center">' + formatGrowth(r.growth_otr) + '</td>' +
+                    '<td class="text-right">' + formatRupiah(r.real_2025) + '</td>' +
+                    '<td class="text-right font-weight-bold text-primary">' + formatRupiah(r.real_2026) + '</td>' +
+                    '<td class="text-center">' + formatGrowth(r.growth_real) + '</td>' +
+                    '</tr>';
+            });
+        }
+        $('#tblOtrSegment tbody').html(htmlRows);
+
+        var totalGrowthOtr = sumOtr25 > 0 ? ((sumOtr26 - sumOtr25) / sumOtr25) * 100 : 0;
+        var totalHtml = '<td class="font-weight-bolder text-dark">Total</td>' +
+            '<td class="text-center font-weight-bolder">' + sumOtr25.toLocaleString('id-ID') + '</td>' +
+            '<td class="text-center font-weight-bolder">' + sumOtr26.toLocaleString('id-ID') + '</td>' +
+            '<td class="text-center font-weight-bolder">' + formatGrowth(totalGrowthOtr) + '</td>' +
+            '<td class="text-right font-weight-bolder">' + formatRupiah(r25Total) + '</td>' +
+            '<td class="text-right font-weight-bolder text-primary">' + formatRupiah(r26Total) + '</td>' +
+            '<td class="text-center font-weight-bolder">' + formatGrowth(growthReal) + '</td>';
+        $('#tfootOtrSegment').html(totalHtml);
+    }
+
+    // Muat tiap widget secara paralel agar chart & KPI 2026 tampil langsung tanpa menunggu kalkulasi 2025 Tabel OTR
+    function loadSummary() {
+        summarySeq += 1;
+        var seq = summarySeq;
+        activeSummaryXhrs.forEach(function (xhr) {
+            if (xhr && xhr.readyState !== 4) xhr.abort();
+        });
+        activeSummaryXhrs = [];
+
+        var baseParams = getFilterParams();
+        var currData = null;
+        var prevData = null;
 
         $('#kpiOtrVal').html('<div class="spinner spinner-primary spinner-sm"></div>');
         $('#kpiRealVal').html('<div class="spinner spinner-primary spinner-sm"></div>');
+        $('#kpiOtrGrowth').html('<span class="text-muted font-size-xs">Memuat...</span>');
+        $('#kpiRealGrowth').html('<span class="text-muted font-size-xs">Memuat...</span>');
         $('#tblOtrSegment tbody').html('<tr><td colspan="7" class="text-center py-4"><div class="spinner spinner-primary spinner-sm mr-2"></div> Memuat data...</td></tr>');
         $('#tfootOtrSegment').empty();
 
-        $.ajax({
-            url: routes.summary,
-            type: 'GET',
-            data: params,
-            cache: true,
-            dataType: 'json',
-            success: function (res) {
-                if (!res) return;
-
-                // 1. KPI Cards (x-stat-card)
-                var c = res.cards || {};
-                var otr26 = parseInt(c.otr_2026 || 0, 10);
-                var growthOtr = parseFloat(c.growth_otr || 0);
-                var real26 = parseFloat(c.real_2026 || 0);
-                var growthReal = parseFloat(c.growth_real || 0);
-
-                $('#kpiOtrVal').text(otr26.toLocaleString('id-ID'));
-                var signOtr = growthOtr >= 0 ? '+' : '';
-                var colorOtr = growthOtr >= 0 ? '#1BC5BD' : '#F64E60';
-                $('#kpiOtrGrowth').html('<span style="color: ' + colorOtr + '; font-weight: 700;">' + signOtr + growthOtr.toFixed(1) + '% dari 2025</span>');
-
-                $('#kpiRealVal').text(formatShortRupiah(real26));
-                var signReal = growthReal >= 0 ? '+' : '';
-                var colorReal = growthReal >= 0 ? '#1BC5BD' : '#F64E60';
-                $('#kpiRealGrowth').html('<span style="color: ' + colorReal + '; font-weight: 700;">' + signReal + growthReal.toFixed(1) + '% dari 2025</span>');
-
-                // 2. Time Series Chart
-                if (trendChart && res.trend) {
-                    trendChart.updateOptions({
-                        xaxis: { categories: res.trend.labels || [] },
-                        series: [{
-                            name: 'Outlet Transaksi',
-                            data: res.trend.series || []
-                        }]
-                    });
+        var fetchPart = function (part, onSuccess, onError) {
+            var xhr = $.ajax({
+                url: routes.summary,
+                type: 'GET',
+                data: $.extend({}, baseParams, { part: part }),
+                cache: true,
+                global: false,
+                dataType: 'json',
+                success: function (res) {
+                    if (seq === summarySeq && res) onSuccess(res);
+                },
+                error: function (_xhr, statusText) {
+                    if (seq === summarySeq && statusText !== 'abort' && typeof onError === 'function') {
+                        onError();
+                    }
                 }
+            });
+            activeSummaryXhrs.push(xhr);
+        };
 
-                // 3. Donut Chart
-                if (distChart && res.distributor) {
-                    distChart.updateOptions({
-                        labels: res.distributor.labels || [],
-                        series: res.distributor.series || []
-                    });
-                }
-
-                // 4. Bar Chart Segment
-                if (segmentChart && res.segment_chart) {
-                    segmentChart.updateOptions({
-                        xaxis: { categories: res.segment_chart.labels || [] },
-                        series: [{
-                            name: 'Outlet Transaksi',
-                            data: res.segment_chart.series || []
-                        }]
-                    });
-                }
-
-                // 5. Tabel OTR by Segment
-                var tbl = res.segment_table || {};
-                var rows = tbl.rows || [];
-                var total = tbl.total || null;
-                var htmlRows = '';
-
-                if (rows.length === 0) {
-                    htmlRows = '<tr><td colspan="7" class="text-center py-4 text-muted font-weight-bold">Tidak ada data transaksi</td></tr>';
-                } else {
-                    rows.forEach(function (r) {
-                        htmlRows += '<tr>' +
-                            '<td class="font-weight-bold text-dark">' + (r.segment || '-') + '</td>' +
-                            '<td class="text-center">' + parseInt(r.otr_2025 || 0, 10).toLocaleString('id-ID') + '</td>' +
-                            '<td class="text-center font-weight-bold">' + parseInt(r.otr_2026 || 0, 10).toLocaleString('id-ID') + '</td>' +
-                            '<td class="text-center">' + formatGrowth(r.growth_otr) + '</td>' +
-                            '<td class="text-right">' + formatRupiah(r.real_2025) + '</td>' +
-                            '<td class="text-right font-weight-bold text-primary">' + formatRupiah(r.real_2026) + '</td>' +
-                            '<td class="text-center">' + formatGrowth(r.growth_real) + '</td>' +
-                            '</tr>';
-                    });
-                }
-                $('#tblOtrSegment tbody').html(htmlRows);
-
-                if (total) {
-                    var totalHtml = '<td class="font-weight-bolder text-dark">Total</td>' +
-                        '<td class="text-center font-weight-bolder">' + parseInt(total.otr_2025 || 0, 10).toLocaleString('id-ID') + '</td>' +
-                        '<td class="text-center font-weight-bolder">' + parseInt(total.otr_2026 || 0, 10).toLocaleString('id-ID') + '</td>' +
-                        '<td class="text-center font-weight-bolder">' + formatGrowth(total.growth_otr) + '</td>' +
-                        '<td class="text-right font-weight-bolder">' + formatRupiah(total.real_2025) + '</td>' +
-                        '<td class="text-right font-weight-bolder text-primary">' + formatRupiah(total.real_2026) + '</td>' +
-                        '<td class="text-center font-weight-bolder">' + formatGrowth(total.growth_real) + '</td>';
-                    $('#tfootOtrSegment').html(totalHtml);
-                }
-
-                if (typeof callback === 'function') {
-                    callback();
-                }
-            },
-            error: function () {
-                $('#kpiOtrVal').text('0');
-                $('#kpiOtrGrowth').html('<span class="text-danger font-weight-bold">Gagal memuat</span>');
-                $('#kpiRealVal').text('Rp 0');
-                $('#kpiRealGrowth').html('<span class="text-danger font-weight-bold">Gagal memuat</span>');
-                $('#tblOtrSegment tbody').html('<tr><td colspan="7" class="text-center py-4 text-danger font-weight-bold">Gagal memuat data</td></tr>');
-
-                if (typeof callback === 'function') {
-                    callback();
-                }
+        fetchPart('trend', function (res) {
+            if (trendChart && res.trend) {
+                trendChart.updateOptions({
+                    xaxis: { categories: res.trend.labels || [] },
+                    series: [{ name: 'Outlet Transaksi', data: res.trend.series || [] }]
+                });
             }
+        });
+
+        fetchPart('distributor', function (res) {
+            if (distChart && res.distributor) {
+                distChart.updateOptions({
+                    labels: res.distributor.labels || [],
+                    series: res.distributor.series || []
+                });
+            }
+        });
+
+        fetchPart('curr', function (res) {
+            currData = res;
+            var cc = res.cards_curr || {};
+            $('#kpiOtrVal').text(parseInt(cc.otr_2026 || 0, 10).toLocaleString('id-ID'));
+            $('#kpiRealVal').text(formatShortRupiah(parseFloat(cc.real_2026 || 0)));
+
+            if (segmentChart && res.segment_chart) {
+                segmentChart.updateOptions({
+                    xaxis: { categories: res.segment_chart.labels || [] },
+                    series: [{ name: 'Outlet Transaksi', data: res.segment_chart.series || [] }]
+                });
+            }
+
+            if (prevData) {
+                renderOtrTableAndGrowth(currData, prevData);
+            }
+        }, function () {
+            $('#kpiOtrVal').text('0');
+            $('#kpiRealVal').text('Rp 0');
+            $('#kpiOtrGrowth').html('<span class="text-danger font-weight-bold">Gagal memuat</span>');
+            $('#kpiRealGrowth').html('<span class="text-danger font-weight-bold">Gagal memuat</span>');
+            $('#tblOtrSegment tbody').html('<tr><td colspan="7" class="text-center py-4 text-danger font-weight-bold">Gagal memuat data</td></tr>');
+        });
+
+        fetchPart('prev', function (res) {
+            prevData = res;
+            if (currData) {
+                renderOtrTableAndGrowth(currData, prevData);
+            }
+        }, function () {
+            $('#kpiOtrGrowth').html('<span class="text-danger font-weight-bold">Gagal memuat</span>');
+            $('#kpiRealGrowth').html('<span class="text-danger font-weight-bold">Gagal memuat</span>');
+            $('#tblOtrSegment tbody').html('<tr><td colspan="7" class="text-center py-4 text-danger font-weight-bold">Gagal memuat data</td></tr>');
         });
     }
 
-    // Inisialisasi DataTables Class Outlet secara bertahap
+    // Inisialisasi DataTables Class Outlet secara paralel dengan spinner lokal
     function initClassTable() {
         if (classTable) {
             classTable.ajax.reload(null, false);
@@ -456,10 +529,10 @@ $(document).ready(function () {
         if ($('#tblClassOutlet').length) {
             classTable = $('#tblClassOutlet').DataTable({
                 processing: true,
+                globalLoading: false,
                 serverSide: true,
                 responsive: true,
                 lengthChange: false,
-                pageLength: 10,
                 pageLength: 20,
                 searchDelay: 600,
                 dom: "<'row mb-2'<'col-12 d-flex justify-content-end'f>>" +
@@ -480,6 +553,7 @@ $(document).ready(function () {
                 ajax: {
                     url: routes.classData,
                     cache: true,
+                    global: false,
                     data: function (d) {
                         var f = getFilterParams();
                         return $.extend({}, d, f, {
@@ -493,7 +567,7 @@ $(document).ready(function () {
                         name: 'outlet_name',
                         orderable: false,
                         render: function (data) {
-                            return '<span class="font-weight-bold text-dark">' + (data || '-') + '</span>';
+                            return '<span class="font-weight-bold text-dark">' + escapeHtml(data || '-') + '</span>';
                         }
                     },
                     // {
@@ -516,6 +590,15 @@ $(document).ready(function () {
         }
     }
 
+    function refreshMonitoringData(resetPaging) {
+        loadSummary();
+        if (classTable) {
+            classTable.ajax.reload(null, !!resetPaging);
+        } else {
+            initClassTable();
+        }
+    }
+
     // Switcher tombol kategori Class Outlet: Existing | NO | LO
     $('.class-tab-btn').on('click', function () {
         var cls = $(this).data('class');
@@ -533,13 +616,7 @@ $(document).ready(function () {
     // Handler tombol Terapkan Filter
     $('#btnApplyMonitoringFilter').on('click', function (e) {
         e.preventDefault();
-        loadSummary(function () {
-            if (classTable) {
-                classTable.ajax.reload(null, true);
-            } else {
-                initClassTable();
-            }
-        });
+        refreshMonitoringData(true);
     });
 
     // Handler native event filter:reset dari <x-filter-bar>
@@ -552,35 +629,10 @@ $(document).ready(function () {
         $('.class-tab-btn').removeClass('active');
         $('.class-tab-btn[data-class="Existing"]').addClass('active');
 
-        loadSummary(function () {
-            if (classTable) {
-                classTable.ajax.reload(null, true);
-            } else {
-                initClassTable();
-            }
-        });
+        refreshMonitoringData(true);
     });
 
-    // Fallback jika tombol reset diklik langsung
-    $('#btnResetMonitoringFilter').on('click', function () {
-        setTimeout(function () {
-            currentClassFilter = 'Existing';
-            $('.class-tab-btn').removeClass('active');
-            $('.class-tab-btn[data-class="Existing"]').addClass('active');
-
-            loadSummary(function () {
-                if (classTable) {
-                    classTable.ajax.reload(null, true);
-                } else {
-                    initClassTable();
-                }
-            });
-        }, 50);
-    });
-
-    // Inisialisasi awal bertahap: render visualisasi chart dulu, muat summary, lalu load table
+    // Inisialisasi awal paralel: render chart, lalu muat summary dan class table bersamaan
     initCharts();
-    loadSummary(function () {
-        initClassTable();
-    });
+    refreshMonitoringData(false);
 });

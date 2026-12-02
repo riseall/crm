@@ -193,21 +193,6 @@ class SelloutQueryService
             });
     }
 
-    private function outletHistoryDateRange(DashboardFilterRequest $request): array
-    {
-        $months = $request->bulanList();
-        $year = (int) $request->tahun();
-
-        if (count($months) > 1) {
-            return [
-                Carbon::create($year, min($months), 1)->startOfMonth()->toDateTimeString(),
-                Carbon::create($year, max($months), 1)->endOfMonth()->toDateTimeString(),
-            ];
-        }
-
-        return $this->normalizeDateRange([$request->startDate(), $request->endDate()]);
-    }
-
     private function enrichedSummaryQuery(
         DashboardFilterRequest $request,
         array $dateRange,
@@ -503,11 +488,9 @@ class SelloutQueryService
     {
         $user = auth()->user();
         if ($user && $user->hasRole('Product Manager')) {
-            $user->loadMissing('coverages');
-            $pmCov = $user->coverages->first();
-            $pmId = $pmCov ? (string) $pmCov->id_coverage : null;
-            if ($pmId) {
-                $query->where('top.pm', $pmId);
+            $pmIds = $this->coverageAccess->rootCoverages($user);
+            if (!empty($pmIds)) {
+                $query->whereIn('top.pm', $pmIds);
             }
             return;
         }
@@ -578,6 +561,23 @@ class SelloutQueryService
                 [$startMonth, $endMonth]
             );
 
+        return $this->finalizeTopMarketingQuery($query, $request, $applyScope);
+    }
+
+    /**
+     * Query target TOP setahun penuh langsung pada kolom tahun (memakai index idx_top_marketing_period).
+     */
+    public function topMarketingYearQuery(int $year, DashboardFilterRequest $request, bool $applyScope = true): Builder
+    {
+        $query = DB::connection(self::CONN_DWH)
+            ->table('crm_top_marketing as top')
+            ->where('top.tahun', (string) $year);
+
+        return $this->finalizeTopMarketingQuery($query, $request, $applyScope);
+    }
+
+    private function finalizeTopMarketingQuery(Builder $query, DashboardFilterRequest $request, bool $applyScope): Builder
+    {
         if ($applyScope) {
             $this->applyTopMarketingScope($query, $request);
         }
@@ -669,78 +669,14 @@ class SelloutQueryService
             ->get();
     }
 
-    private function applyHistorySearch(Builder $query, string $search): void
+    public static function cacheVersion(string $domain = 'sellout'): int
     {
-        $query->where(function ($q) use ($search) {
-            $q->where('so.id_outlet', 'like', "%{$search}%")
-                ->orWhere('so.nama_outlet', 'like', "%{$search}%")
-                ->orWhere('so.id_cbg', 'like', "%{$search}%")
-                ->orWhere('master.nama_outlet', 'like', "%{$search}%")
-                ->orWhere('ma.name', 'like', "%{$search}%")
-                ->orWhere('mc.cov_nik', 'like', "%{$search}%");
-        });
+        return (int) Cache::get('cache_ver:' . $domain, 0);
     }
 
-    public function outletHistoryAggregateQuery(DashboardFilterRequest $request, ?string $search = null): Builder
+    public static function bumpCacheVersion(string $domain = 'sellout'): int
     {
-        $months = $request->bulanList();
-        [$start, $end] = $this->outletHistoryDateRange($request);
-        $hasSearch = trim((string) $search) !== '';
-
-        $transactions = $this->enrichedSummaryQuery(
-            $request,
-            [$start, $end],
-            true,
-            true,
-            false,
-            count($months) > 1 ? $months : null,
-            $request->get('coverage_id')
-        );
-
-        if ($hasSearch) {
-            $this->applyHistorySearch($transactions, (string) $search);
-        }
-
-        $query = $this->wrapAsSellout($transactions);
-
-        return $query
-            ->selectRaw("
-                so.dist,
-                so.id_outlet,
-                so.id_cbg,
-                so.id_konversi,
-                so.outlet_name,
-                so.coverage_id,
-                so.coverage_desc,
-                so.coverage_nik,
-                so.user_name,
-                so.coverage_level,
-                so.coverage_pilar,
-                so.product_pilar,
-                so.coverage_valid_from,
-                so.coverage_valid_to,
-                MIN(so.tgl_faktur) as bulan_date,
-                COUNT(so.source_id) as total_transaksi,
-                SUM(so.netto) as total_netto
-            ")
-            ->groupBy(
-                'so.dist',
-                'so.id_outlet',
-                'so.id_cbg',
-                'so.id_konversi',
-                'so.outlet_name',
-                'so.coverage_id',
-                'so.coverage_desc',
-                'so.coverage_nik',
-                'so.user_name',
-                'so.coverage_level',
-                'so.coverage_pilar',
-                'so.product_pilar',
-                'so.coverage_valid_from',
-                'so.coverage_valid_to',
-                DB::raw('YEAR(so.tgl_faktur)'),
-                DB::raw('MONTH(so.tgl_faktur)')
-            );
+        return (int) Cache::increment('cache_ver:' . $domain);
     }
 
     /**
@@ -772,6 +708,7 @@ class SelloutQueryService
         $params = array_merge(
             [
                 self::CACHE_VERSION,
+                self::cacheVersion('sellout') . '|' . self::cacheVersion('top'),
                 $userKey,
                 $request->startDate(),
                 $request->endDate(),
@@ -794,6 +731,7 @@ class SelloutQueryService
         $params = array_merge(
             [
                 self::CACHE_VERSION,
+                self::cacheVersion('sellout') . '|' . self::cacheVersion('top'),
                 $userKey,
                 $request->tahun(),
             ],
@@ -844,7 +782,7 @@ class SelloutQueryService
             : (($isPmRole ? 'pm:' : 'cov:') . md5(implode(',', $roots)));
 
         return Cache::remember(
-            'dashboard:filter_options:' . self::CACHE_VERSION . ':' . $scopeKey,
+            'dashboard:filter_options:' . self::CACHE_VERSION . ':' . self::cacheVersion('options') . ':' . $scopeKey,
             self::CACHE_TTL,
             function () use ($user, $isGlobal, $isPmRole, $roots) {
                 $regionalQuery = DB::connection(self::CONN_DWH)
@@ -1087,7 +1025,7 @@ class SelloutQueryService
         return array_values(array_unique($expanded));
     }
 
-    private function productCodesForCoverages(array $coverageIds): array
+    public function productCodesForCoverages(array $coverageIds): array
     {
         if (empty($coverageIds)) {
             return [];
@@ -1147,11 +1085,9 @@ class SelloutQueryService
     ): void {
         $user = auth()->user();
         if ($user && $user->hasRole('Product Manager') && $prodCol) {
-            $user->loadMissing('coverages');
-            $pmCov = $user->coverages->first();
-            $pmId = $pmCov ? (string) $pmCov->id_coverage : null;
-            if ($pmId) {
-                $pmProducts = $this->productCodesForCoverages([$pmId]);
+            $pmIds = $this->coverageAccess->rootCoverages($user);
+            if (!empty($pmIds)) {
+                $pmProducts = $this->productCodesForCoverages($pmIds);
                 $query->whereIn($prodCol, !empty($pmProducts) ? $pmProducts : ['__no_match__']);
             }
         }
@@ -1505,18 +1441,18 @@ class SelloutQueryService
     public function achievementByPm(DashboardFilterRequest $request): \Illuminate\Support\Collection
     {
         $user = auth()->user();
+        $isGlobal = $user && $this->coverageAccess->isGlobalAccessUser($user);
+        $isProductManager = $user && $user->hasRole('Product Manager');
+
         $pmQuery = DB::connection(self::CONN_DWH)
             ->table('crm_mst_mappings')
             ->where('cov_level_desc', 'PM')
+            ->where('is_active', 1)
             ->whereNull('deleted_at');
 
-        if ($user && $user->hasRole('Product Manager')) {
-            $user->loadMissing('coverages');
-            $pmCov = $user->coverages->first();
-            $pmId = $pmCov ? (string) $pmCov->id_coverage : null;
-            if ($pmId) {
-                $pmQuery->where('id_coverage', $pmId);
-            }
+        if ($isProductManager && !$isGlobal) {
+            $pmRoots = $this->coverageAccess->rootCoverages($user);
+            $pmQuery->whereIn('id_coverage', !empty($pmRoots) ? $pmRoots : ['__no_match__']);
         } elseif ($request->filled('pm')) {
             $pmIds = collect((array) $request->input('pm'))
                 ->map(fn($v) => trim((string) $v))
@@ -1534,7 +1470,7 @@ class SelloutQueryService
         $niks = $pmMappings->pluck('cov_nik')->filter()->unique()->values()->all();
         $users = !empty($niks) ? User::whereIn('nik', $niks)->pluck('name', 'nik')->all() : [];
 
-        $topQuery = $this->topMarketingBaseQuery($request, false);
+        $topQuery = $this->topMarketingBaseQuery($request, true);
         $topRows = $topQuery->selectRaw("TRIM(top.pm) as pm, SUM(top.val_net) as total_top")
             ->whereNotNull('top.pm')
             ->where('top.pm', '!=', '')
@@ -1547,6 +1483,10 @@ class SelloutQueryService
             ->join('crm_mst_products as mp', 'so.code_prod_ph', '=', 'mp.pt_ph')
             ->whereNull('mp.deleted_at')
             ->whereBetween('so.tgl_faktur', [$start, $end]);
+
+        if ($user && !$isGlobal && !$isProductManager) {
+            $realQuery = $this->applyChartJoins($realQuery);
+        }
 
         $this->applyGlobalFilters($realQuery, $request, 'so.pilar_sub', 'so.dist', 'so.code_prod_ph');
 

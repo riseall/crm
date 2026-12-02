@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\TopMarketing;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -49,7 +48,7 @@ class TopMarketingImportService
             }
         });
 
-        Cache::flush();
+        SelloutQueryService::bumpCacheVersion('top');
 
         return [
             'month' => $month,

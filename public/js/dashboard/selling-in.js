@@ -50,6 +50,26 @@
         return document.getElementById(id);
     }
 
+    function esc(val) {
+        if (window.Dashboard && window.Dashboard.Helpers && typeof window.Dashboard.Helpers.escapeHtml === "function") {
+            return window.Dashboard.Helpers.escapeHtml(val);
+        }
+
+        return String(val === null || val === undefined ? "" : val).replace(
+            /[&<>"']/g,
+            (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" }[ch]),
+        );
+    }
+
+    function formatPeriodText(startDate, endDate) {
+        if (!startDate || !endDate) return "";
+        if (typeof moment === "function") {
+            return `${moment(startDate, "YYYY-MM-DD").format("DD MMM YYYY")} - ${moment(endDate, "YYYY-MM-DD").format("DD MMM YYYY")}`;
+        }
+
+        return `${startDate} - ${endDate}`;
+    }
+
     function getFilters() {
         return {
             start_date: byId("filterStartDate").value,
@@ -317,7 +337,7 @@
                 <div class="si-pilar-legend-item d-flex align-items-start h-100">
                     <span class="pilar-dot mt-1 mr-2" style="background:${colors[index]}"></span>
                     <div>
-                        <span class="d-block text-dark font-weight-bold" style="font-size: 12px;">${label} ${data.pct[index]}%</span>
+                        <span class="d-block text-dark font-weight-bold" style="font-size: 12px;">${esc(label)} ${data.pct[index]}%</span>
                         <span class="si-pilar-legend-value text-muted" style="font-size: 11px;">${formatRupiah(data.data[index])}</span>
                     </div>
                 </div>
@@ -330,28 +350,33 @@
     async function loadTopPm(filters) {
         const data = await apiFetch(ROUTES.topPm, filters);
         const el = byId("chartTopPm");
+        const periodEl = byId("topPmPeriod");
+        if (periodEl) {
+            periodEl.textContent = formatPeriodText(filters.start_date, filters.end_date);
+        }
+
+        if (chartTopPm) {
+            chartTopPm.destroy();
+            chartTopPm = null;
+        }
 
         if (!data.length) {
-            if (chartTopPm) {
-                chartTopPm.destroy();
-                chartTopPm = null;
-            }
-
             el.innerHTML = '<p class="text-muted small">Tidak ada data.</p>';
             return;
         }
 
+        el.innerHTML = "";
         const labels = data.map((pm) => pm.name || pm.nik || "-");
         const colors = data.map(
             (pm, index) =>
                 PILAR_COLORS[pm.pilar] ??
-                COVERAGE_COLORS[index] ??
+                COVERAGE_COLORS[index % COVERAGE_COLORS.length] ??
                 CHART_COLORS.fallback,
         );
         const options = {
             chart: {
                 type: "bar",
-                height: 430,
+                height: Math.max(240, Math.min(430, data.length * 42)),
                 toolbar: { show: false },
                 animations: {
                     enabled: true,
@@ -362,7 +387,7 @@
             series: [
                 {
                     name: "Selling In",
-                    data: data.map((pm) => pm.total_netto),
+                    data: data.map((pm) => Number(pm.total_netto || 0)),
                 },
             ],
             colors,
@@ -404,7 +429,7 @@
             },
             yaxis: {
                 labels: {
-                    maxWidth: 92,
+                    maxWidth: 150,
                     style: {
                         colors: CHART_COLORS.labelText,
                         fontSize: "10px",
@@ -427,11 +452,6 @@
                 },
             },
         };
-
-        if (chartTopPm) {
-            chartTopPm.updateOptions(options, true, true);
-            return;
-        }
 
         chartTopPm = new ApexCharts(el, options);
         chartTopPm.render();
@@ -471,10 +491,10 @@
                         const pilar = product.pilar || "-";
 
                         return `
-                        <div class="si-funnel-stage" style="width:${width}%;background:${colors[index]}" title="${name} | ${formatRupiah(value)} | ${pilar}">
+                        <div class="si-funnel-stage" style="width:${width}%;background:${colors[index]}" title="${esc(name)} | ${esc(formatRupiah(value))} | ${esc(pilar)}">
                             <div class="si-funnel-content">
-                                <div class="si-funnel-title">${name}</div>
-                                <div class="si-funnel-value">${formatRupiahCompact(value)} | ${product.pct || 0}%</div>
+                                <div class="si-funnel-title">${esc(name)}</div>
+                                <div class="si-funnel-value">${esc(formatRupiahCompact(value))} | ${product.pct || 0}%</div>
                             </div>
                         </div>
                     `;
@@ -507,13 +527,13 @@
                     },
                     className: "text-center",
                 },
-                { data: "tanggal" },
-                { data: "kode_produk" },
-                { data: "nama_produk" },
+                { data: "tanggal", render: (v) => esc(v || "-") },
+                { data: "kode_produk", render: (v) => esc(v || "-") },
+                { data: "nama_produk", render: (v) => esc(v || "-") },
                 {
                     data: "pilar",
                     render: (pilar) =>
-                        `<span class="badge text-white" style="background:${PILAR_COLORS[pilar] ?? CHART_COLORS.fallback};font-size:10px">${pilar}</span>`,
+                        `<span class="badge text-white" style="background:${PILAR_COLORS[pilar] ?? CHART_COLORS.fallback};font-size:10px">${esc(pilar)}</span>`,
                     className: "text-center",
                 },
                 {
@@ -524,27 +544,42 @@
                             row.pm_nik && row.pm_nik !== "-"
                                 ? ` (${row.pm_nik})`
                                 : "";
-                        return `${name}${nik}`;
+                        return esc(`${name}${nik}`);
                     },
                 },
                 {
                     data: "qty",
-                    className: "text-end",
+                    className: "text-right",
                     render: (value) => Number(value).toLocaleString("id-ID"),
                 },
                 {
                     data: "harga",
-                    className: "text-end",
+                    className: "text-right",
                     render: (value) => formatRupiah(value),
                 },
                 {
                     data: "netto",
-                    className: "text-end fw-semibold",
+                    className: "text-right font-weight-bold",
                     render: (value) => formatRupiah(value),
                 },
             ],
             order: [[8, "desc"]],
         });
+    }
+
+    function setupLazyDataTable() {
+        const tableEl = $("#tableDetail");
+        if (!tableEl.length) return;
+
+        const collapseEl = tableEl.closest(".collapse");
+        if (collapseEl.length && !collapseEl.hasClass("show")) {
+            collapseEl.one("show.bs.collapse", () => {
+                if (!dataTable) initDataTable();
+            });
+            return;
+        }
+
+        initDataTable();
     }
 
     async function loadAll() {
@@ -561,40 +596,6 @@
         );
 
         if (dataTable) dataTable.ajax.reload();
-    }
-
-    function initProductFilter() {
-        $("#filterProduct").select2({
-            placeholder: "Semua produk",
-            closeOnSelect: false,
-            width: "100%",
-            ajax: {
-                url: ROUTES.productLookup,
-                dataType: "json",
-                delay: 250,
-                data: (params) => ({
-                    q: params.term || "",
-                }),
-                processResults: (data) => data,
-                cache: true,
-            },
-        });
-    }
-
-    function initPmFilter() {
-        $("#filterPm").select2({
-            placeholder: "Semua PM",
-            closeOnSelect: false,
-            width: "100%",
-            ajax: {
-                url: ROUTES.pmLookup,
-                dataType: "json",
-                delay: 250,
-                data: (params) => ({ q: params.term || "" }),
-                processResults: (data) => ({ results: data.results }),
-                cache: true,
-            },
-        });
     }
 
     function initChartModeToggle() {
@@ -620,19 +621,12 @@
 
     document.addEventListener("DOMContentLoaded", () => {
         byId("btnApply").addEventListener("click", loadAll);
-        initProductFilter();
-        initPmFilter();
         initChartModeToggle();
-        initDataTable();
+        setupLazyDataTable();
         loadAll();
 
         window.addEventListener("filter:reset", (event) => {
             if (event.detail && event.detail.id !== "btnResetSellingIn") return;
-            if (window.$ && $.fn && $.fn.select2) {
-                $("#filterProduct").val(null).trigger("change");
-                $("#filterPm").val(null).trigger("change");
-                $("#filterPilar").val(null).trigger("change");
-            }
             if (dataTable) {
                 dataTable.search("").columns().search("").draw();
             }

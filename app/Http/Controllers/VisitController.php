@@ -2,10 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\CrmMstCust;
-use App\Models\User;
 use App\Services\DashboardService;
-use Carbon\Carbon;
+use App\Services\SelloutQueryService;
+use App\Services\VisitQueryService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -13,98 +12,23 @@ use Illuminate\Support\Facades\Log;
 
 class VisitController extends Controller
 {
+    private VisitQueryService $visitQuery;
+
+    public function __construct(VisitQueryService $visitQuery)
+    {
+        $this->visitQuery = $visitQuery;
+    }
+
     /**
      * Halaman Utama: Monitoring Kunjungan VS Realisasi
      */
     public function index(Request $request, DashboardService $dashboardService)
     {
-        $anggota = null;
-        if ($request->has('nik')) {
-            try {
-                $data = $dashboardService->getAnggotaDetail($request->nik, $request);
-                $anggota = $data['anggota'] ?? null;
-            } catch (\Exception $e) {
-                Log::warning('Gagal meload detail anggota di VisitController: ' . $e->getMessage());
-            }
-        }
-
-        // Tentukan default periode MTD (Month to Date)
-        $defaultStartDate = Carbon::now()->startOfMonth()->toDateString();
-        $defaultEndDate = Carbon::today()->toDateString();
-
-        // Cek jika bulan ini belum ada data sama sekali, fallback ke bulan data terakhir yang tersedia
-        try {
-            $latestVisitDate = Cache::remember('dwh_latest_visit_date', 3600, function () use ($defaultStartDate, $defaultEndDate) {
-                $hasData = DB::connection('db_dwh')
-                    ->table('sfa_call_plan_dashboards')
-                    ->whereBetween('visit_date', [$defaultStartDate, $defaultEndDate])
-                    ->exists();
-
-                if (!$hasData) {
-                    return DB::connection('db_dwh')
-                        ->table('sfa_call_plan_dashboards')
-                        ->max('visit_date');
-                }
-                return $defaultEndDate;
-            });
-
-            if ($latestVisitDate && $latestVisitDate !== $defaultEndDate) {
-                $latest = Carbon::parse($latestVisitDate);
-                $defaultStartDate = $latest->copy()->startOfMonth()->toDateString();
-                $defaultEndDate = $latest->toDateString();
-            }
-        } catch (\Exception $e) {
-            Log::warning('Gagal cek max visit_date: ' . $e->getMessage());
-        }
-
-        // Daftar Divisi & Level sesuai spesifikasi
-        $divisis = ['Ethical', 'OTC', 'OGB', 'Reguler'];
-        $levels = ['SAM', 'AM', 'MR Ethical', 'MR OGB', 'MR Combo', 'SR OTC'];
-
-        // Daftar Employee (Sales Force) dari users & mappings (Cached 1 jam)
-        $employees = Cache::remember('crm_visit_filter_employees', 3600, function () {
-            try {
-                return DB::table('users')
-                    ->where('is_active', 1)
-                    ->select('nik', 'name')
-                    ->orderBy('name')
-                    ->get();
-            } catch (\Exception $e) {
-                return collect();
-            }
-        });
-
-        // Daftar Outlet populer / terdata (Cached 1 jam)
-        $outlets = Cache::remember('crm_visit_filter_outlets', 3600, function () {
-            try {
-                return DB::connection('db_dwh')
-                    ->table('crm_mst_cust')
-                    ->whereNotNull('nama_outlet')
-                    ->where('nama_outlet', '!=', '')
-                    ->select('id_konversi', 'nama_outlet')
-                    ->orderBy('nama_outlet')
-                    ->limit(500)
-                    ->get();
-            } catch (\Exception $e) {
-                return collect();
-            }
-        });
-
-        return view('page.visit.index', [
-            'pilars'           => ['ETHIPROM', 'ETHICOM', 'OGB', 'OTC'],
-            'divisis'          => $divisis,
-            'levels'           => $levels,
-            'employees'        => $employees,
-            'outlets'          => $outlets,
-            'defaultStartDate' => $defaultStartDate,
-            'defaultEndDate'   => $defaultEndDate,
-            'anggota'          => $anggota,
-            'initialNik'       => $request->nik
-        ]);
+        return view('page.visit.index', $this->visitQuery->getPageFilterData($request, $dashboardService));
     }
 
     /**
-     * Endpoint Data: Kunjungan VS Realisasi Selling Out
+     * Endpoint Data Ringkas: KPI Cards + Map Markers (agregasi SQL ringan).
      */
     public function getVisitData(Request $request)
     {
@@ -112,16 +36,7 @@ class VisitController extends Controller
     }
 
     /**
-     * Endpoint Data Spesifik Sales
-     */
-    public function getVisitDataBySales(Request $request)
-    {
-        return $this->getVisitRealizationData($request);
-    }
-
-    /**
      * Endpoint Lookup Outlet (Select2 AJAX Search)
-     * Mencari outlet dari crm_mst_cust berdasarkan nama atau kode lokasi
      */
     public function getOutletLookup(Request $request)
     {
@@ -147,10 +62,7 @@ class VisitController extends Controller
 
             $results = [];
             if ($q === '') {
-                $results[] = [
-                    'id'   => '',
-                    'text' => 'All'
-                ];
+                $results[] = ['id' => '', 'text' => 'All'];
             }
 
             foreach ($outlets as $out) {
@@ -166,32 +78,38 @@ class VisitController extends Controller
             ]);
         } catch (\Exception $e) {
             Log::warning('Error in getOutletLookup: ' . $e->getMessage());
+
             return response()->json([
                 'status'  => 'error',
-                'results' => [
-                    ['id' => '', 'text' => 'All']
-                ]
+                'results' => [['id' => '', 'text' => 'All']],
             ]);
         }
     }
 
     /**
-     * Endpoint Data Rincian Dokter/User yang dikunjungi di suatu Outlet (Lazy-Loaded via AJAX)
+     * Endpoint Data Rincian Dokter/User yang dikunjungi di suatu Outlet (Lazy-Loaded via AJAX & ter-scope).
      */
     public function getDoctorVisitDetails(Request $request)
     {
-        $locationCode = $request->input('location_code');
-        if (empty($locationCode)) {
+        $locationCode = trim((string) $request->input('location_code', ''));
+        if ($locationCode === '') {
             return response()->json(['status' => 'error', 'message' => 'location_code is required', 'data' => []]);
         }
 
-        [$startDate, $endDate] = $this->resolveDateRange($request);
+        [$startDate, $endDate] = $this->visitQuery->resolveDateRange($request);
         $employee = $request->input('employee') ?: $request->input('nik');
+        $user = auth()->user();
 
-        $cacheKey = 'doc_details_' . md5($locationCode . '|' . $startDate . '|' . $endDate . '|' . ($employee ?? ''));
+        $cacheKey = 'doc_details_v2_' . SelloutQueryService::cacheVersion('sellout') . '_' . md5(implode('|', [
+            $locationCode,
+            $startDate,
+            $endDate,
+            is_array($employee) ? implode(',', $employee) : (string) ($employee ?? ''),
+            $this->visitQuery->userScopeKey($user),
+        ]));
 
         try {
-            $doctors = Cache::remember($cacheKey, 600, function () use ($locationCode, $startDate, $endDate, $employee) {
+            $doctors = Cache::remember($cacheKey, 600, function () use ($locationCode, $startDate, $endDate, $employee, $user) {
                 $query = DB::connection('db_dwh')
                     ->table('sfa_call_plan_dashboards')
                     ->where('location_code', $locationCode)
@@ -199,55 +117,32 @@ class VisitController extends Controller
                     ->where('actual_approval_status', 'APPROVED')
                     ->where('visit_status', 'VISITED');
 
-                if (!empty($employee) && $employee !== 'All') {
-                    $empArr = array_filter((array) $employee, function ($e) {
-                        return !empty($e) && $e !== 'All';
-                    });
-                    if (!empty($empArr)) {
-                        $cleanNiks = [];
-                        foreach ($empArr as $emp) {
-                            $cleanNik = ltrim($emp, '0');
-                            if (is_numeric($cleanNik) || preg_match('/^[0-9A-Za-z]+$/', $emp)) {
-                                $cleanNiks[] = $emp;
-                                $cleanNiks[] = $cleanNik;
-                            }
-                        }
-                        if (!empty($cleanNiks)) {
-                            $query->whereIn('pic_nik', array_unique($cleanNiks));
-                        }
-                    }
+                $this->visitQuery->applyUserCoverageScope($query, $user, 'pic_nik');
+
+                $empArr = $this->visitQuery->cleanFilterArray($employee);
+                if (!empty($empArr)) {
+                    $this->visitQuery->applyEmployeeFilter($query, $empArr, 'pic_nik', 'pic_nama');
                 }
 
-                $raw = $query->select([
-                    'outlet_name',
-                    'customer_channel_name',
-                    'is_doctor',
-                    'visit_date'
-                ])->get();
+                $rows = $query->whereRaw($this->visitQuery->doctorConditionSql())
+                    ->whereNotNull('outlet_name')
+                    ->where('outlet_name', '!=', '')
+                    ->selectRaw("
+                        TRIM(outlet_name) as user_name,
+                        COALESCE(NULLIF(MAX(TRIM(customer_channel_name)), ''), '-') as specialist,
+                        COUNT(*) as visit_count,
+                        MAX(visit_date) as last_visit_date
+                    ")
+                    ->groupBy(DB::raw('TRIM(outlet_name)'))
+                    ->orderByDesc('visit_count')
+                    ->get();
 
-                $docs = [];
-                foreach ($raw as $row) {
-                    $name = trim((string)($row->outlet_name ?? ''));
-                    $isDoctor = (bool)($row->is_doctor ?? false);
-                    $hasDoctorTitle = (strpos(strtolower($name), 'dr.') !== false || strpos(strtolower($name), 'sp.') !== false);
-
-                    if ($name !== '' && ($isDoctor || $hasDoctorTitle)) {
-                        if (!isset($docs[$name])) {
-                            $docs[$name] = [
-                                'user_name'       => $name,
-                                'specialist'      => !empty($row->customer_channel_name) ? trim($row->customer_channel_name) : '-',
-                                'visit_count'     => 0,
-                                'last_visit_date' => $row->visit_date ?? '-',
-                            ];
-                        }
-                        $docs[$name]['visit_count'] += 1;
-                        if (!empty($row->visit_date) && $row->visit_date > $docs[$name]['last_visit_date']) {
-                            $docs[$name]['last_visit_date'] = $row->visit_date;
-                        }
-                    }
-                }
-
-                return array_values($docs);
+                return $rows->map(fn($r) => [
+                    'user_name'       => (string) $r->user_name,
+                    'specialist'      => (string) ($r->specialist ?: '-'),
+                    'visit_count'     => (int) $r->visit_count,
+                    'last_visit_date' => (string) ($r->last_visit_date ?: '-'),
+                ])->values()->all();
             });
 
             return response()->json([
@@ -256,162 +151,106 @@ class VisitController extends Controller
             ]);
         } catch (\Exception $e) {
             Log::warning('Error in getDoctorVisitDetails: ' . $e->getMessage());
+
             return response()->json(['status' => 'error', 'message' => $e->getMessage(), 'data' => []], 500);
         }
     }
 
     /**
-     * Query & normalisasi data Kunjungan VS Realisasi Selling Out
-     * Berbasis tabel lokal DWH sfa_call_plan_dashboards & crm_sellout_summary
+     * Endpoint KPI Cards & Map Markers (agregasi SQL per lokasi tanpa load baris mentah).
      */
     public function getVisitRealizationData(Request $request)
     {
-        // Amankan alokasi memori PHP untuk query rentang tanggal panjang (misal 1 tahun)
-        @ini_set('memory_limit', '512M');
-
-        // 1. Resolusi rentang tanggal
-        [$startDate, $endDate] = $this->resolveDateRange($request);
-
-        $divisi = $request->get('divisi');
-        $level = $request->get('level');
-        $employee = $request->get('employee') ?: $request->get('nik');
-        $outlet = $request->get('outlet');
-
+        [$startDate, $endDate] = $this->visitQuery->resolveDateRange($request);
         $user = auth()->user();
-        $isGlobal = !$user || app(\App\Services\CoverageAccessService::class)->isGlobalAccessUser($user);
-        $userScopeKey = $isGlobal ? '_global' : ('_u' . $user->nik);
 
-        // Cache key unik per kombinasi filter & scope
-        $cacheParams = md5(implode('|', [
-            $startDate,
-            $endDate,
-            is_array($divisi) ? implode(',', $divisi) : ($divisi ?? ''),
-            is_array($level) ? implode(',', $level) : ($level ?? ''),
-            is_array($employee) ? implode(',', $employee) : ($employee ?? ''),
-            is_array($outlet) ? implode(',', $outlet) : ($outlet ?? ''),
-            $userScopeKey,
-        ]));
-        $cacheKey = 'visit_realization_v1_' . $cacheParams;
-        $ttl = 600; // 10 menit
+        $cacheKey = 'visit_realization_v2_' . $this->buildRequestHash($request, $startDate, $endDate, $user);
 
-        $result = Cache::remember($cacheKey, $ttl, function () use ($startDate, $endDate, $divisi, $level, $employee, $outlet, $user) {
+        $result = Cache::remember($cacheKey, 600, function () use ($request, $startDate, $endDate, $user) {
             try {
-                // 2. Query kunjungan dari sfa_call_plan_dashboards
-                $query = DB::connection('db_dwh')
-                    ->table('sfa_call_plan_dashboards')
-                    ->whereBetween('visit_date', [$startDate, $endDate])
-                    ->where('actual_approval_status', 'APPROVED')
-                    ->where('visit_status', 'VISITED');
+                $base = $this->visitQuery->baseCallPlanQuery($request, $startDate, $endDate, $user);
+                $doctorSql = $this->visitQuery->doctorConditionSql();
 
-                // Terapkan pembatasan coverage level jabatan
-                $this->applyUserCoverageScope($query, $user);
+                $outletExpr = "COALESCE(NULLIF(TRIM(location_name), ''), NULLIF(TRIM(outlet_name), ''), 'Outlet')";
+                $locGroupExpr = "COALESCE(NULLIF(TRIM(location_code), ''), {$outletExpr})";
 
-                // Pengecualian lokasi absensi kantor internal
-                $query->where(function ($q) {
-                    $q->whereNull('location_name')->orWhere('location_name', 'not like', '%KANTOR%');
-                })->where(function ($q) {
-                    $q->whereNull('outlet_name')->orWhere('outlet_name', 'not like', '%KANTOR%');
-                })->where(function ($q) {
-                    $q->whereNull('location_name')->orWhere('location_name', 'not like', 'PHAPROS%');
-                })->where(function ($q) {
-                    $q->whereNull('outlet_name')->orWhere('outlet_name', 'not like', 'PHAPROS%');
-                });
+                $locRows = (clone $base)
+                    ->selectRaw("
+                        {$locGroupExpr} as loc_key,
+                        MAX(NULLIF(TRIM(location_code), '')) as location_code,
+                        MAX({$outletExpr}) as outlet_name,
+                        MAX(visit_latitude) as latitude,
+                        MAX(visit_longitude) as longitude,
+                        COUNT(*) as total_kunjungan
+                    ")
+                    ->groupBy(DB::raw($locGroupExpr))
+                    ->get();
 
-                // Filter Level (Mendukung multiple/array atau string)
-                if (!empty($level) && $level !== 'All') {
-                    $levelArr = array_filter((array) $level, function ($l) {
-                        return !empty($l) && $l !== 'All';
-                    });
-                    if (!empty($levelArr)) {
-                        $query->where(function ($q) use ($levelArr) {
-                            foreach ($levelArr as $lvl) {
-                                $q->orWhere(function ($sub) use ($lvl) {
-                                    $this->applyLevelFilter($sub, $lvl);
-                                });
-                            }
-                        });
-                    }
-                }
+                $jumlahUserTerkunjungi = (int) ((clone $base)
+                    ->whereRaw($doctorSql)
+                    ->whereNotNull('outlet_name')
+                    ->where('outlet_name', '!=', '')
+                    ->selectRaw('COUNT(DISTINCT TRIM(outlet_name)) as cnt')
+                    ->value('cnt') ?? 0);
 
-                // Filter Divisi (Mendukung multiple/array atau string)
-                if (!empty($divisi) && $divisi !== 'All') {
-                    $divArr = array_filter((array) $divisi, function ($d) {
-                        return !empty($d) && $d !== 'All';
-                    });
-                    if (!empty($divArr)) {
-                        $query->where(function ($q) use ($divArr) {
-                            foreach ($divArr as $d) {
-                                $q->orWhere('pilar_name', 'like', '%' . $d . '%');
-                            }
-                        });
-                    }
-                }
+                $jumlahFfFiltered = (int) ((clone $base)
+                    ->whereNotNull('pic_nik')
+                    ->where('pic_nik', '!=', '')
+                    ->selectRaw('COUNT(DISTINCT pic_nik) as cnt')
+                    ->value('cnt') ?? 0);
 
-                // Filter Employee (Mendukung multiple/array atau string)
-                if (!empty($employee) && $employee !== 'All') {
-                    $empArr = array_filter((array) $employee, function ($e) {
-                        return !empty($e) && $e !== 'All';
-                    });
-                    if (!empty($empArr)) {
-                        $niks = [];
-                        $names = [];
-                        foreach ($empArr as $emp) {
-                            $cleanNik = ltrim($emp, '0');
-                            if (is_numeric($cleanNik) || preg_match('/^[0-9A-Za-z]+$/', $emp)) {
-                                $niks[] = $emp;
-                                $niks[] = $cleanNik;
-                            } else {
-                                $names[] = $emp;
-                            }
-                        }
-                        $query->where(function ($q) use ($niks, $names) {
-                            if (!empty($niks)) {
-                                $q->whereIn('pic_nik', array_unique($niks));
-                            }
-                            if (!empty($names)) {
-                                foreach ($names as $nm) {
-                                    $q->orWhere('pic_nama', 'like', '%' . $nm . '%');
-                                }
-                            }
-                        });
-                    }
-                }
-
-                // Filter Outlet (Mendukung multiple/array atau string)
-                if (!empty($outlet) && $outlet !== 'All') {
-                    $outArr = array_filter((array) $outlet, function ($o) {
-                        return !empty($o) && $o !== 'All';
-                    });
-                    if (!empty($outArr)) {
-                        $query->whereIn('location_code', $outArr);
-                    }
-                }
-
-                $columns = [
-                    'location_code',
-                    'location_name',
-                    'outlet_name',
-                    'is_doctor',
-                    'customer_channel_name',
-                    'visit_date',
-                    'visit_latitude',
-                    'visit_longitude',
-                    'pic_nik',
-                    'pic_nama',
-                    'pic_jabatan',
-                    'pilar_name',
-                ];
-
-                $rawVisits = $query->select($columns)->get();
-
-                // 3. Ambil data Selling Out dari crm_sellout_summary
-                $locationCodes = $rawVisits->pluck('location_code')->filter()->unique()->values()->all();
+                $locationCodes = $locRows->pluck('location_code')->filter()->unique()->values()->all();
                 $selloutMap = $this->fetchSelloutSummaryMap($locationCodes, $startDate, $endDate);
+                $doctorsByLoc = $this->visitQuery->fetchDoctorsByLocation($base);
 
-                // 4. Agregasi untuk Tabel, Map, dan KPI Cards
-                return $this->aggregateVisitRealization($rawVisits, $selloutMap, $startDate, $endDate);
+                $mapMarkers = [];
+                $totalRealisasi = 0.0;
+                $countedLocs = [];
+
+                foreach ($locRows as $row) {
+                    $locCode = $row->location_code ? trim((string) $row->location_code) : null;
+                    $sellout = ($locCode && isset($selloutMap[$locCode])) ? $selloutMap[$locCode] : null;
+                    if ($locCode && $sellout && !isset($countedLocs[$locCode])) {
+                        $countedLocs[$locCode] = true;
+                        $totalRealisasi += (float) $sellout['total_netto'];
+                    }
+
+                    $lat = (float) ($row->latitude ?? 0);
+                    $lng = (float) ($row->longitude ?? 0);
+                    if ($lat == 0.0 && $lng == 0.0) {
+                        continue;
+                    }
+
+                    $docKey = $locCode ?: ($lat . '_' . $lng);
+                    $mapMarkers[] = [
+                        'outlet_name'       => (string) ($row->outlet_name ?: 'Outlet'),
+                        'latitude'          => $lat,
+                        'longitude'         => $lng,
+                        'total_kunjungan'   => (int) $row->total_kunjungan,
+                        'selling_out_total' => $sellout ? (float) $sellout['total_netto'] : 0.0,
+                        'selling_breakdown' => $sellout ? $sellout['breakdown'] : [],
+                        'users'             => $doctorsByLoc[$docKey] ?? [],
+                    ];
+                }
+
+                $produktivitasPerLevel = $jumlahFfFiltered > 0 ? ($totalRealisasi / $jumlahFfFiltered) : 0.0;
+                $totalFfCompany = $this->getCompanyFfCount($jumlahFfFiltered);
+                $totalProduktivitasFf = $totalRealisasi / max($totalFfCompany, 1);
+
+                return [
+                    'summary'     => [
+                        'jumlah_user_terkunjungi' => $jumlahUserTerkunjungi,
+                        'total_realisasi'         => $totalRealisasi,
+                        'produktivitas_per_level' => $produktivitasPerLevel,
+                        'total_produktivitas_ff'  => $totalProduktivitasFf,
+                        'jumlah_ff'               => $jumlahFfFiltered,
+                        'total_kunjungan'         => (int) $locRows->sum('total_kunjungan'),
+                    ],
+                    'map_markers' => $mapMarkers,
+                ];
             } catch (\Exception $e) {
                 Log::error('VisitController::getVisitRealizationData error: ' . $e->getMessage());
+
                 return [
                     'summary'     => [
                         'jumlah_user_terkunjungi' => 0,
@@ -419,143 +258,155 @@ class VisitController extends Controller
                         'produktivitas_per_level' => 0,
                         'total_produktivitas_ff'  => 0,
                         'jumlah_ff'               => 0,
+                        'total_kunjungan'         => 0,
                     ],
                     'map_markers' => [],
-                    'table_data'  => [],
-                    'error'       => $e->getMessage()
+                    'error'       => $e->getMessage(),
                 ];
             }
         });
 
-        // 5. Search filter opsional untuk DataTables AJAX request
-        $search = $request->input('search.value');
-        $tableData = $result['table_data'];
-        if (!empty($search)) {
-            $needle = mb_strtolower(trim($search));
-            $tableData = array_values(array_filter($tableData, function ($r) use ($needle) {
-                return strpos(mb_strtolower($r['employee'] ?? ''), $needle) !== false
-                    || strpos(mb_strtolower($r['outlet'] ?? ''), $needle) !== false
-                    || strpos(mb_strtolower($r['nik'] ?? ''), $needle) !== false;
-            }));
-        }
-
         return response()->json([
-            'status'          => 'success',
-            'draw'            => (int) $request->input('draw', 1),
-            'recordsTotal'    => count($result['table_data']),
-            'recordsFiltered' => count($tableData),
-            'summary'         => $result['summary'],
-            'map_markers'     => $result['map_markers'],
-            'table_data'      => $tableData,
-            'filters'         => [
+            'status'      => 'success',
+            'summary'     => $result['summary'],
+            'map_markers' => $result['map_markers'],
+            'filters'     => [
                 'start_date' => $startDate,
                 'end_date'   => $endDate,
-            ]
+            ],
         ]);
     }
 
     /**
-     * Resolusi tanggal dari request: prioritas date range start_date & end_date,
-     * fallback visit_date tunggal, atau default MTD.
+     * Endpoint Server-Side DataTables untuk Detail Kunjungan vs Realisasi (LIMIT 10..25 per halaman).
      */
-    protected function resolveDateRange(Request $request): array
+    public function getVisitTable(Request $request)
     {
-        if ($request->filled('start_date') && $request->filled('end_date')) {
-            return [
-                Carbon::parse($request->input('start_date'))->toDateString(),
-                Carbon::parse($request->input('end_date'))->toDateString(),
-            ];
-        }
+        [$startDate, $endDate] = $this->visitQuery->resolveDateRange($request);
+        $user = auth()->user();
 
-        if ($request->filled('visit_date')) {
-            $date = Carbon::parse($request->input('visit_date'))->toDateString();
-            return [$date, $date];
-        }
+        $draw = (int) $request->input('draw', 1);
+        $start = max((int) $request->input('start', 0), 0);
+        $length = (int) $request->input('length', 10);
+        $search = trim((string) $request->input('search.value', ''));
 
-        // Default MTD
-        $startDate = Carbon::now()->startOfMonth()->toDateString();
-        $endDate = Carbon::today()->toDateString();
+        $baseQuery = $this->visitQuery->baseCallPlanQuery($request, $startDate, $endDate, $user);
 
-        try {
-            $latestVisitDate = Cache::remember('dwh_latest_visit_date', 3600, function () use ($startDate, $endDate) {
-                $hasData = DB::connection('db_dwh')
-                    ->table('sfa_call_plan_dashboards')
-                    ->whereBetween('visit_date', [$startDate, $endDate])
-                    ->exists();
+        $outletExpr = "COALESCE(NULLIF(TRIM(location_name), ''), NULLIF(TRIM(outlet_name), ''), 'Outlet')";
+        $locGroupExpr = "COALESCE(NULLIF(TRIM(location_code), ''), {$outletExpr})";
+        $empExpr = "COALESCE(NULLIF(TRIM(pic_nama), ''), NULLIF(TRIM(pic_nik), ''), 'Sales Force')";
 
-                if (!$hasData) {
-                    return DB::connection('db_dwh')
-                        ->table('sfa_call_plan_dashboards')
-                        ->max('visit_date');
-                }
-                return $endDate;
+        $recordsTotal = DB::connection('db_dwh')->query()
+            ->fromSub(
+                (clone $baseQuery)->selectRaw('1')->groupBy(DB::raw($empExpr), DB::raw($locGroupExpr)),
+                'agg'
+            )
+            ->count();
+
+        $filteredQuery = clone $baseQuery;
+        if ($search !== '') {
+            $filteredQuery->where(function ($q) use ($search) {
+                $q->where('pic_nama', 'like', "%{$search}%")
+                    ->orWhere('pic_nik', 'like', "%{$search}%")
+                    ->orWhere('location_name', 'like', "%{$search}%")
+                    ->orWhere('outlet_name', 'like', "%{$search}%")
+                    ->orWhere('location_code', 'like', "%{$search}%");
             });
-
-            if ($latestVisitDate && $latestVisitDate !== $endDate) {
-                $latest = Carbon::parse($latestVisitDate);
-                $startDate = $latest->copy()->startOfMonth()->toDateString();
-                $endDate = $latest->toDateString();
-            }
-        } catch (\Exception $e) {
-            // Silence exception, keep default
+            $recordsFiltered = DB::connection('db_dwh')->query()
+                ->fromSub(
+                    (clone $filteredQuery)->selectRaw('1')->groupBy(DB::raw($empExpr), DB::raw($locGroupExpr)),
+                    'agg'
+                )
+                ->count();
+        } else {
+            $recordsFiltered = $recordsTotal;
         }
 
-        return [$startDate, $endDate];
+        $orderParam = $request->input('order');
+        $orderCol = is_array($orderParam) && isset($orderParam[0]['column'])
+            ? (int) $orderParam[0]['column']
+            : 3;
+        $orderDir = is_array($orderParam) && strtolower((string) ($orderParam[0]['dir'] ?? 'desc')) === 'asc'
+            ? 'asc'
+            : 'desc';
+
+        $doctorSql = $this->visitQuery->doctorConditionSql();
+        $groupedQuery = (clone $filteredQuery)
+            ->selectRaw("
+                {$empExpr} as employee,
+                MAX(NULLIF(TRIM(pic_nik), '')) as nik,
+                MAX({$outletExpr}) as outlet,
+                MAX(NULLIF(TRIM(location_code), '')) as location_code,
+                COUNT(*) as total_kunjungan,
+                SUM(CASE WHEN {$doctorSql} THEN 1 ELSE 0 END) as doctor_count
+            ")
+            ->groupBy(DB::raw($empExpr), DB::raw($locGroupExpr));
+
+        switch ($orderCol) {
+            case 1:
+                $groupedQuery->orderBy('employee', $orderDir);
+                break;
+            case 2:
+                $groupedQuery->orderBy('outlet', $orderDir);
+                break;
+            default:
+                $groupedQuery->orderBy('total_kunjungan', $orderDir);
+                break;
+        }
+
+        $groupedQuery->offset($start);
+        if ($length > 0) {
+            $groupedQuery->limit($length);
+        }
+
+        $rows = $groupedQuery->get();
+        $pageLocations = $rows->pluck('location_code')->filter()->unique()->values()->all();
+        $selloutMap = $this->fetchSelloutSummaryMap($pageLocations, $startDate, $endDate);
+
+        $data = $rows->map(function ($r) use ($selloutMap) {
+            $locCode = $r->location_code ? trim((string) $r->location_code) : null;
+            $sellout = ($locCode && isset($selloutMap[$locCode])) ? $selloutMap[$locCode] : null;
+
+            return [
+                'employee'              => (string) $r->employee,
+                'nik'                   => (string) ($r->nik ?: '-'),
+                'outlet'                => (string) ($r->outlet ?: 'Outlet'),
+                'location_code'         => $locCode,
+                'total_kunjungan'       => (int) $r->total_kunjungan,
+                'doctor_count'          => (int) $r->doctor_count,
+                'realisasi_selling_out' => $sellout ? (float) $sellout['total_netto'] : 0.0,
+                'users_visited'         => [],
+            ];
+        })->all();
+
+        // Hitung total footer terfilter across all pages secara akurat tanpa full row transfer.
+        $footerKunjungan = (int) (clone $filteredQuery)->count();
+        $filteredLocations = (clone $filteredQuery)
+            ->whereNotNull('location_code')
+            ->where('location_code', '!=', '')
+            ->distinct()
+            ->pluck('location_code')
+            ->all();
+        $filteredSelloutMap = $this->fetchSelloutSummaryMap($filteredLocations, $startDate, $endDate);
+        $footerSellout = 0.0;
+        foreach ($filteredSelloutMap as $item) {
+            $footerSellout += (float) ($item['total_netto'] ?? 0);
+        }
+
+        return response()->json([
+            'draw'            => $draw,
+            'recordsTotal'    => $recordsTotal,
+            'recordsFiltered' => $recordsFiltered,
+            'data'            => $data,
+            'totals'          => [
+                'total_kunjungan'   => $footerKunjungan,
+                'total_selling_out' => $footerSellout,
+            ],
+        ]);
     }
 
     /**
-     * Terapkan filter Level ke query builder
-     */
-    protected function applyLevelFilter($query, string $level): void
-    {
-        switch ($level) {
-            case 'SAM':
-                $query->where(function ($q) {
-                    $q->where('pic_jabatan', 'SAM')->orWhere('pic_jabatan', 'like', '%SENIOR AREA MANAGER%');
-                });
-                break;
-            case 'AM':
-                $query->where(function ($q) {
-                    $q->where('pic_jabatan', 'AM')->orWhere('pic_jabatan', 'like', '%AREA MANAGER%');
-                });
-                break;
-            case 'MR Ethical':
-                $query->where(function ($q) {
-                    $q->where(function ($sq) {
-                        $sq->where('pic_jabatan', 'MR')->orWhere('pic_jabatan', 'like', '%MEDICAL%');
-                    })->where('pilar_name', 'like', '%ETHIC%');
-                });
-                break;
-            case 'MR OGB':
-                $query->where(function ($q) {
-                    $q->where(function ($sq) {
-                        $sq->where('pic_jabatan', 'MR')->orWhere('pic_jabatan', 'like', '%MEDICAL%');
-                    })->where('pilar_name', 'like', '%OGB%');
-                });
-                break;
-            case 'MR Combo':
-                $query->where(function ($q) {
-                    $q->where(function ($sq) {
-                        $sq->where('pic_jabatan', 'MR')->orWhere('pic_jabatan', 'like', '%MEDICAL%');
-                    })->where(function ($sq) {
-                        $sq->where('pilar_name', 'like', '%COMBO%')
-                            ->orWhere('pilar_name', 'like', '%ETHIC%')
-                            ->orWhere('pilar_name', 'like', '%OGB%');
-                    });
-                });
-                break;
-            case 'SR OTC':
-                $query->where(function ($q) {
-                    $q->where('pic_jabatan', 'SR')
-                        ->orWhere('pic_jabatan', 'like', '%SALES REP%')
-                        ->orWhere('pilar_name', 'like', '%OTC%');
-                });
-                break;
-        }
-    }
-
-    /**
-     * Query batch data Selling Out dari crm_sellout_summary
+     * Query batch data Selling Out dari crm_sellout_summary sampai batas akhir 23:59:59 dengan chunk whereIn.
      */
     protected function fetchSelloutSummaryMap(array $locationCodes, string $startDate, string $endDate): array
     {
@@ -564,52 +415,39 @@ class VisitController extends Controller
         }
 
         $selloutMap = [];
+        $rangeStart = $startDate . ' 00:00:00';
+        $rangeEnd = $endDate . ' 23:59:59';
+        $selloutQueryService = $this->visitQuery->selloutQuery();
+
         try {
-            $selloutQuery = DB::connection('db_dwh')
-                ->table('crm_sellout_summary')
-                ->whereBetween('tgl_faktur', [$startDate, $endDate]);
+            foreach (array_chunk(array_values(array_unique($locationCodes)), 500) as $chunk) {
+                $selloutRows = DB::connection('db_dwh')
+                    ->table('crm_sellout_summary')
+                    ->whereBetween('tgl_faktur', [$rangeStart, $rangeEnd])
+                    ->whereIn('id_konversi', $chunk)
+                    ->select('id_konversi', 'pilar_sub', DB::raw('SUM(netto) as total_netto'))
+                    ->groupBy('id_konversi', 'pilar_sub')
+                    ->get();
 
-            // Jika lokasi sedikit (misal filter cabang/sales tertentu), query whereIn langsung di SQL.
-            // Jika lokasi banyak/semua, biarkan tgl_faktur (yang berindeks) yang scan di SQL,
-            // lalu filter di PHP dengan O(1) hash lookup untuk menghindari ribuan parameter in-clause.
-            $filterInSql = count($locationCodes) <= 300;
-            if ($filterInSql) {
-                $selloutQuery->whereIn('id_konversi', $locationCodes);
-            }
+                foreach ($selloutRows as $sr) {
+                    $loc = (string) $sr->id_konversi;
+                    $canonical = $selloutQueryService->canonicalPilar((string) $sr->pilar_sub);
+                    $netto = (float) $sr->total_netto;
 
-            $selloutRows = $selloutQuery
-                ->select('id_konversi', 'pilar_sub', DB::raw('SUM(netto) as total_netto'))
-                ->groupBy('id_konversi', 'pilar_sub')
-                ->get();
+                    if (!isset($selloutMap[$loc])) {
+                        $selloutMap[$loc] = [
+                            'total_netto' => 0.0,
+                            'breakdown'   => [
+                                'ETHICOM'  => 0.0,
+                                'ETHIPROM' => 0.0,
+                                'OGB'      => 0.0,
+                                'OTC'      => 0.0,
+                            ],
+                        ];
+                    }
 
-            $locLookup = $filterInSql ? null : array_flip($locationCodes);
-
-            foreach ($selloutRows as $sr) {
-                $loc = (string) $sr->id_konversi;
-                if ($locLookup !== null && !isset($locLookup[$loc])) {
-                    continue;
-                }
-
-                $pilar = trim((string) $sr->pilar_sub);
-                $netto = (float) $sr->total_netto;
-
-                if (!isset($selloutMap[$loc])) {
-                    $selloutMap[$loc] = [
-                        'total_netto' => 0.0,
-                        'breakdown'   => [
-                            'Ethi-KOM'  => 0.0,
-                            'Ethi-PROM' => 0.0,
-                            'OGB'       => 0.0,
-                            'OTC'       => 0.0,
-                        ]
-                    ];
-                }
-
-                $selloutMap[$loc]['total_netto'] += $netto;
-                if (isset($selloutMap[$loc]['breakdown'][$pilar])) {
-                    $selloutMap[$loc]['breakdown'][$pilar] += $netto;
-                } else {
-                    $selloutMap[$loc]['breakdown'][$pilar] = $netto;
+                    $selloutMap[$loc]['total_netto'] += $netto;
+                    $selloutMap[$loc]['breakdown'][$canonical] = ($selloutMap[$loc]['breakdown'][$canonical] ?? 0.0) + $netto;
                 }
             }
         } catch (\Exception $e) {
@@ -619,115 +457,23 @@ class VisitController extends Controller
         return $selloutMap;
     }
 
-    /**
-     * Agregasi data kunjungan dan selling out ke format UI
-     */
-    protected function aggregateVisitRealization($rawVisits, array $selloutMap, string $startDate, string $endDate): array
+    private function buildRequestHash(Request $request, string $startDate, string $endDate, $user): string
     {
-        $tableGroups = [];
-        $allVisitedDoctors = [];
-        $allFfNiks = [];
+        return md5(implode('|', [
+            SelloutQueryService::cacheVersion('sellout'),
+            $startDate,
+            $endDate,
+            json_encode($request->get('divisi', '')),
+            json_encode($request->get('level', '')),
+            json_encode($request->get('employee', $request->get('nik', ''))),
+            json_encode($request->get('outlet', '')),
+            $this->visitQuery->userScopeKey($user),
+        ]));
+    }
 
-        foreach ($rawVisits as $row) {
-            $emp = !empty($row->pic_nama) ? trim($row->pic_nama) : ($row->pic_nik ?? 'Sales Force');
-            $outlet = !empty($row->location_name) ? trim($row->location_name) : ($row->outlet_name ?? 'Outlet');
-            $locCode = $row->location_code ? trim((string)$row->location_code) : null;
-            $key = $emp . '||' . ($locCode ?: $outlet);
-
-            if (!empty($row->pic_nik)) {
-                $allFfNiks[$row->pic_nik] = true;
-            }
-
-            if (!isset($tableGroups[$key])) {
-                $sellingOutData = ($locCode && isset($selloutMap[$locCode])) ? $selloutMap[$locCode] : null;
-                $realisasiNetto = $sellingOutData ? $sellingOutData['total_netto'] : 0.0;
-                $breakdown = $sellingOutData ? $sellingOutData['breakdown'] : [];
-
-                $tableGroups[$key] = [
-                    'employee'              => $emp,
-                    'nik'                   => $row->pic_nik ?? '-',
-                    'outlet'                => $outlet,
-                    'location_code'         => $locCode,
-                    'latitude'              => (float) ($row->visit_latitude ?? 0),
-                    'longitude'             => (float) ($row->visit_longitude ?? 0),
-                    'total_kunjungan'       => 0,
-                    'realisasi_selling_out' => $realisasiNetto,
-                    'selling_breakdown'     => $breakdown,
-                    'doctor_count'          => 0,
-                    'users_visited'         => [],
-                    '_doctor_names'         => [],
-                    '_map_user_labels'      => [],
-                ];
-            }
-
-            $tableGroups[$key]['total_kunjungan'] += 1;
-
-            // Jika kunjungan dokter/user (is_doctor = 1 atau nama mengandung indikasi dokter)
-            $isDoctor = (bool) ($row->is_doctor ?? false);
-            $doctorName = trim((string) ($row->outlet_name ?? ''));
-
-            $hasDoctorTitle = (strpos(strtolower($doctorName), 'dr.') !== false || strpos(strtolower($doctorName), 'sp.') !== false);
-            if ($doctorName !== '' && ($isDoctor || $hasDoctorTitle)) {
-                $allVisitedDoctors[$doctorName] = true;
-                $tableGroups[$key]['_doctor_names'][$doctorName] = true;
-
-                $uLabel = $doctorName;
-                $tableGroups[$key]['_map_user_labels'][$uLabel] = true;
-            }
-        }
-
-        // Agregasi titik peta unik
-        $mapMarkers = [];
-        foreach ($tableGroups as $tg) {
-            $loc = $tg['outlet'];
-            $lat = $tg['latitude'];
-            $lng = $tg['longitude'];
-            if (empty($lat) || empty($lng) || ($lat == 0.0 && $lng == 0.0)) {
-                continue;
-            }
-
-            $mapKey = !empty($tg['location_code']) ? $tg['location_code'] : ($lat . '_' . $lng);
-            if (!isset($mapMarkers[$mapKey])) {
-                $mapMarkers[$mapKey] = [
-                    'outlet_name'       => $loc,
-                    'latitude'          => $lat,
-                    'longitude'         => $lng,
-                    'total_kunjungan'   => 0,
-                    'selling_out_total' => $tg['realisasi_selling_out'],
-                    'selling_breakdown' => $tg['selling_breakdown'],
-                    'users'             => [],
-                ];
-            }
-
-            $mapMarkers[$mapKey]['total_kunjungan'] += $tg['total_kunjungan'];
-            if (!empty($tg['_map_user_labels'])) {
-                foreach ($tg['_map_user_labels'] as $uLabel => $v) {
-                    $mapMarkers[$mapKey]['users'][$uLabel] = true;
-                }
-            }
-        }
-
-        foreach ($mapMarkers as &$mm) {
-            $mm['users'] = array_keys($mm['users']);
-        }
-        unset($mm);
-
-        // Summary KPI Cards
-        $jumlahUserTerkunjungi = count($allVisitedDoctors);
-
-        $visitedUniqueOutlets = collect($tableGroups)->pluck('location_code')->filter()->unique()->all();
-        $totalRealisasi = 0.0;
-        foreach ($visitedUniqueOutlets as $locCode) {
-            if (isset($selloutMap[$locCode])) {
-                $totalRealisasi += (float) $selloutMap[$locCode]['total_netto'];
-            }
-        }
-
-        $jumlahFfFiltered = count($allFfNiks);
-        $produktivitasPerLevel = $jumlahFfFiltered > 0 ? ($totalRealisasi / $jumlahFfFiltered) : 0.0;
-
-        // Subtitle: Total produktivitas FF (SAM, AM, dan MR)
-        $totalFfCompany = Cache::remember('crm_total_ff_company', 86400, function () use ($jumlahFfFiltered) {
+    private function getCompanyFfCount(int $fallback): int
+    {
+        return (int) Cache::remember('crm_total_ff_company', 86400, function () use ($fallback) {
             try {
                 $cnt = DB::table('users')->where('is_active', 1)->where(function ($q) {
                     $q->where('jabatan', 'like', '%SAM%')
@@ -737,80 +483,11 @@ class VisitController extends Controller
                         ->orWhere('jabatan', 'like', '%MANAGER%')
                         ->orWhere('jabatan', 'like', '%REPRESENTATIVE%');
                 })->count();
-                return $cnt > 0 ? $cnt : max($jumlahFfFiltered, 1);
+
+                return $cnt > 0 ? $cnt : max($fallback, 1);
             } catch (\Exception $e) {
-                return max($jumlahFfFiltered, 1);
+                return max($fallback, 1);
             }
         });
-        $totalProduktivitasFf = $totalRealisasi / max($totalFfCompany, 1);
-
-        $tableDataList = [];
-        foreach ($tableGroups as $tg) {
-            $tg['doctor_count'] = count($tg['_doctor_names']);
-            unset($tg['_doctor_names'], $tg['_map_user_labels']);
-            $tableDataList[] = $tg;
-        }
-
-        return [
-            'summary'     => [
-                'jumlah_user_terkunjungi' => $jumlahUserTerkunjungi,
-                'total_realisasi'         => $totalRealisasi,
-                'produktivitas_per_level' => $produktivitasPerLevel,
-                'total_produktivitas_ff'  => $totalProduktivitasFf,
-                'jumlah_ff'               => $jumlahFfFiltered,
-            ],
-            'map_markers' => array_values($mapMarkers),
-            'table_data'  => $tableDataList,
-        ];
-    }
-
-    /**
-     * Terapkan pembatasan wilayah (coverage/level jabatan) untuk pengguna non-global.
-     *
-     * @param \Illuminate\Database\Query\Builder $query
-     * @param \App\Models\User|null $user
-     * @return void
-     */
-    protected function applyUserCoverageScope($query, ?User $user = null): void
-    {
-        $user = $user ?? auth()->user();
-        if (!$user) {
-            return;
-        }
-
-        $coverageAccess = app(\App\Services\CoverageAccessService::class);
-        if ($coverageAccess->isGlobalAccessUser($user)) {
-            return;
-        }
-
-        $roots = $coverageAccess->rootCoverages($user);
-        if (!empty($roots)) {
-            $allowedNiks = DB::connection('db_dwh')
-                ->table('crm_mst_mappings')
-                ->where(function ($q) use ($roots) {
-                    foreach ($roots as $root) {
-                        $q->orWhere('id_coverage', 'like', $root . '%');
-                    }
-                })
-                ->where('is_active', true)
-                ->whereNull('deleted_at')
-                ->pluck('cov_nik')
-                ->filter()
-                ->unique()
-                ->values()
-                ->all();
-
-            $allowedNiks[] = $user->nik;
-            $cleanNiks = [];
-            foreach ($allowedNiks as $nik) {
-                if (!empty($nik)) {
-                    $cleanNiks[] = $nik;
-                    $cleanNiks[] = ltrim($nik, '0');
-                }
-            }
-            $query->whereIn('pic_nik', array_unique($cleanNiks));
-        } else {
-            $query->whereIn('pic_nik', [$user->nik, ltrim($user->nik, '0')]);
-        }
     }
 }

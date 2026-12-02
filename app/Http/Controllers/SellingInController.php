@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Http\Requests\SellingInFilterRequest;
 use App\Services\SellingInQueryService;
 use App\Services\SellingInService;
-use Illuminate\Http\Request;
 
 /**
  * SellingInController
@@ -31,9 +30,13 @@ class SellingInController extends Controller
 
     public function index()
     {
+        $options = $this->queryService->getFilterOptions();
+
         return view('page.dashboard.sell_in', [
-            'pilars'       => ['ETHIPROM', 'ETHICOM', 'OGB', 'OTC', 'EXPORT'],
-            'months'       => collect(range(1, 12))
+            'pilars'   => ['ETHIPROM', 'ETHICOM', 'OGB', 'OTC', 'ALKES', 'TOLL IN', 'EXPORT'],
+            'products' => $options['products'],
+            'pms'      => $options['pms'],
+            'months'   => collect(range(1, 12))
                 ->mapWithKeys(fn($m) => [$m => date('F', mktime(0, 0, 0, $m, 1))])
                 ->toArray(),
             'years' => collect(range(now()->year - 3, now()->year))
@@ -78,15 +81,5 @@ class SellingInController extends Controller
     public function getTableDetail(SellingInFilterRequest $request)
     {
         return response()->json($this->service->getTableDetail($request));
-    }
-
-    public function getPmLookup(Request $request)
-    {
-        $results = $this->queryService->pmLookup(
-            (string) $request->query('q', ''),
-            30
-        );
-
-        return response()->json(['results' => $results]);
     }
 }

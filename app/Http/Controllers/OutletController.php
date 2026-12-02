@@ -31,6 +31,15 @@ class OutletController extends Controller
         $this->unmappedService = $unmappedService;
     }
 
+    private function invalidateOutletCaches(bool $includeOptions = false): void
+    {
+        SelloutQueryService::bumpCacheVersion('sellout');
+        if ($includeOptions) {
+            SelloutQueryService::bumpCacheVersion('options');
+        }
+        Cache::forget('crm_visit_filter_outlets');
+    }
+
     private function ensureSoftDeletesColumnExists(): void
     {
         Cache::remember('crm_mst_cust_cov_has_deleted_at', 86400, function () {
@@ -323,7 +332,7 @@ class OutletController extends Controller
             if ($existing->trashed()) {
                 $existing->restore();
                 $existing->update(['id_coverage' => $request->id_coverage]);
-                Cache::flush();
+                $this->invalidateOutletCaches();
                 return response()->json(['success' => true, 'message' => 'Mapping berhasil ditambahkan kembali.']);
             }
 
@@ -332,7 +341,7 @@ class OutletController extends Controller
             }
 
             $existing->update(['id_coverage' => $request->id_coverage]);
-            Cache::flush();
+            $this->invalidateOutletCaches();
             return response()->json(['success' => true, 'message' => 'Mapping berhasil diperbarui.']);
         }
 
@@ -342,7 +351,7 @@ class OutletController extends Controller
             'id_coverage' => $request->id_coverage,
         ]);
 
-        Cache::flush();
+        $this->invalidateOutletCaches();
 
         return response()->json(['success' => true, 'message' => 'Mapping berhasil ditambahkan.']);
     }
@@ -381,7 +390,7 @@ class OutletController extends Controller
             'pilar'       => $request->input('pilar', $cov->pilar),
         ]);
 
-        Cache::flush();
+        $this->invalidateOutletCaches();
 
         return response()->json(['success' => true, 'message' => 'Mapping berhasil diupdate.']);
     }
@@ -413,7 +422,7 @@ class OutletController extends Controller
                 ]);
 
             DB::connection('db_dwh')->commit();
-            Cache::flush();
+            $this->invalidateOutletCaches();
 
             if ($updatedCount === 0) {
                 return response()->json([
@@ -498,7 +507,7 @@ class OutletController extends Controller
         }
 
         $cov->delete();
-        Cache::flush();
+        $this->invalidateOutletCaches();
 
         return response()->json(['success' => true, 'message' => 'Mapping berhasil dihapus.']);
     }
@@ -700,7 +709,7 @@ class OutletController extends Controller
                 ]);
 
             DB::connection('db_dwh')->commit();
-            Cache::flush();
+            $this->invalidateOutletCaches($mode === 'new');
 
             return response()->json([
                 'success' => true,
@@ -750,7 +759,7 @@ class OutletController extends Controller
             }
 
             DB::connection('db_dwh')->commit();
-            Cache::flush();
+            $this->invalidateOutletCaches();
 
             return response()->json([
                 'success' => true,

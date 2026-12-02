@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Mapping;
 use App\Models\Outlet;
 use App\Services\CoverageReplacementAlertService;
+use App\Services\SelloutQueryService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -25,6 +26,13 @@ class MappingController extends Controller
     private function authTable(string $table): string
     {
         return DB::connection('mysql')->getDatabaseName() . '.' . $table;
+    }
+
+    private function invalidateMappingCaches(): void
+    {
+        SelloutQueryService::bumpCacheVersion('sellout');
+        SelloutQueryService::bumpCacheVersion('options');
+        Cache::forget('crm_visit_filter_employees');
     }
 
     private function validToIsExpired($validTo): bool
@@ -288,7 +296,7 @@ class MappingController extends Controller
             ]);
 
             DB::connection('db_dwh')->commit();
-            Cache::flush();
+            $this->invalidateMappingCaches();
 
             foreach ($closedCoverages as $item) {
                 if ($alertService->shouldNotify($item['original_state'], $item['coverage'])) {
@@ -374,7 +382,7 @@ class MappingController extends Controller
             ]);
 
             DB::connection('db_dwh')->commit();
-            Cache::flush();
+            $this->invalidateMappingCaches();
 
             app(CoverageReplacementAlertService::class)->syncReplacementFlag($coverage);
             $this->dispatchCoverageReplacementAlertIfNeeded($coverage, $originalState);
@@ -429,7 +437,7 @@ class MappingController extends Controller
             }
 
             DB::connection('db_dwh')->commit();
-            Cache::flush();
+            $this->invalidateMappingCaches();
             foreach ($closedCoverages as $item) {
                 if ($alertService->shouldNotify($item['original_state'], $item['coverage'])) {
                     $alertService->notify($item['coverage']);
@@ -473,7 +481,7 @@ class MappingController extends Controller
         }
 
         $coverage->delete();
-        Cache::flush();
+        $this->invalidateMappingCaches();
         return response()->json(['success' => true, 'message' => 'Coverage berhasil dihapus.']);
     }
 

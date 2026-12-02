@@ -48,9 +48,12 @@
                                     <span>Achievement</span>
                                 </div>
                                 @php
-                                    $defaultMode = $dashboardAccess['user_role_context']['default_mode'] ?? 'rm';
+                                    $userRoleCtx = $dashboardAccess['user_role_context'] ?? [];
+                                    $defaultMode = $userRoleCtx['default_mode'] ?? 'rm';
+                                    $allowToggle = $userRoleCtx['allow_toggle'] ?? true;
                                 @endphp
-                                <div class="btn-group btn-group-toggle" id="raceModeToggle" data-toggle="buttons">
+                                <div class="btn-group btn-group-toggle" id="raceModeToggle" data-toggle="buttons"
+                                    style="{{ $allowToggle ? '' : 'display:none;' }}">
                                     <label
                                         class="btn btn-sm btn-outline-primary {{ $defaultMode === 'rm' ? 'active' : '' }}"
                                         id="btnRaceRM">
@@ -71,7 +74,7 @@
                                 <div class="achievement-race__empty">Memuat achievement...</div>
                             </div>
                             <div class="achievement-race__target-line"></div>
-                            <div class="achievement-race__target-label">Finish</div>
+                            <div class="achievement-race__target-label">Finish (100%)</div>
                         </div>
                     </div>
                 </div>
@@ -146,7 +149,8 @@
         :collapsible="true" :collapsed="false">
         <x-slot name="toolbar">
             <div class="d-flex align-items-center flex-wrap mr-2">
-                <div class="btn-group btn-group-toggle" id="tableModeToggle" data-toggle="buttons">
+                <div class="btn-group btn-group-toggle" id="tableModeToggle" data-toggle="buttons"
+                    style="{{ $allowToggle ? '' : 'display:none;' }}">
                     <label class="btn btn-sm btn-outline-primary {{ $defaultMode === 'rm' ? 'active' : '' }}"
                         id="btnTableRM">
                         <input type="radio" name="table_mode" value="rm"

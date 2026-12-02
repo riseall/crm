@@ -283,7 +283,7 @@ class DashboardService
         return [
             'category'     => 'MANAGEMENT',
             'default_mode' => 'rm',
-            'allow_toggle' => true,
+            'allow_toggle' => false,
             'coverage_id'  => $covId,
             'level'        => 'MANAGEMENT',
         ];
@@ -292,7 +292,9 @@ class DashboardService
     public function getAchievementRace(DashboardFilterRequest $request, ?string $mode = null): array
     {
         $roleCtx = $this->getUserRoleContext();
-        $effectiveMode = strtolower(trim((string) ($mode ? $mode : $request->get('race_mode', $roleCtx['default_mode']))));
+        $effectiveMode = $roleCtx['allow_toggle']
+            ? strtolower(trim((string) ($mode ? $mode : $request->get('race_mode', $roleCtx['default_mode']))))
+            : $roleCtx['default_mode'];
         if (!in_array($effectiveMode, ['rm', 'pm'], true)) {
             $effectiveMode = $roleCtx['default_mode'];
         }
@@ -331,7 +333,9 @@ class DashboardService
     public function getTableAchievement(DashboardFilterRequest $request): array
     {
         $roleCtx = $this->getUserRoleContext();
-        $mode = strtolower(trim((string) $request->get('mode', $roleCtx['default_mode'])));
+        $mode = $roleCtx['allow_toggle']
+            ? strtolower(trim((string) $request->get('mode', $roleCtx['default_mode'])))
+            : $roleCtx['default_mode'];
         if (!in_array($mode, ['rm', 'pm'], true)) {
             $mode = $roleCtx['default_mode'];
         }
@@ -750,7 +754,7 @@ class DashboardService
             ? Carbon::parse($request->input('end_date'))->endOfDay()
             : Carbon::now()->endOfDay();
 
-        $cacheKey = 'anggota_detail:' . md5($nik . '|' . $start->toDateTimeString() . '|' . $end->toDateTimeString());
+        $cacheKey = 'anggota_detail:' . SelloutQueryService::cacheVersion('sellout') . ':' . md5($nik . '|' . $start->toDateTimeString() . '|' . $end->toDateTimeString());
 
         return Cache::remember($cacheKey, $this->sellout->cacheTtl(), function () use ($nik, $start, $end) {
             $user = User::where('nik', $nik)->first();
@@ -769,7 +773,7 @@ class DashboardService
             $anggota = (object) [
                 'nik'      => $nik,
                 'name'     => $user->name ?? ($mapping->cov_desc ?? 'Unknown'),
-                'level'    => $mapping ? $this->sellout->numToLevel((string) $mapping->cov_level) : 'MR' ?? '-',
+                'level'    => $mapping ? $this->sellout->numToLevel((string) $mapping->cov_level) : 'MR',
                 'pilar'    => $mapping->cov_pilar ?? '-',
                 'divisi'   => $mapping->cov_divisi ?? '-',
                 'cov_desc' => $mapping->cov_desc ?? '-',
@@ -809,9 +813,10 @@ class DashboardService
             foreach ($byOutlet as $outlet) {
                 usort($outlet->products, fn($a, $b) => $b->netto <=> $a->netto);
                 $localCum = 0.0;
+                $outletTotal = (float) $outlet->total_netto;
                 $productRows = [];
                 foreach ($outlet->products as $p) {
-                    $share = $grandTotal > 0 ? ($p->netto / $grandTotal) * 100 : 0.0;
+                    $share = $outletTotal > 0 ? ($p->netto / $outletTotal) * 100 : 0.0;
                     $localCum += $share;
                     $productRows[] = (object) [
                         'product_name'            => $p->product_name,

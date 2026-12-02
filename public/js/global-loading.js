@@ -267,6 +267,9 @@
                 setAjaxLoading(false);
             })
             .on("processing.dt", function (_event, settings, processing) {
+                if (settings && settings.oInit && settings.oInit.globalLoading === false) {
+                    return;
+                }
                 setDataTableLoading(settings, processing);
             });
     }

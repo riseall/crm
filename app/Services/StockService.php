@@ -104,21 +104,22 @@ class StockService
 
     public function getPerSource(StockFilterRequest $request): array
     {
-        $total = (float) ($this->query->baseQuery($request)->sum('s.value') ?: 1);
-
-        return $this->query->baseQuery($request)
-            ->selectRaw('s.source, SUM(s.value) as total_value, SUM(s.stock) as total_stock, COUNT(DISTINCT s.pt_ph) as total_sku')
+        $rows = $this->query->baseQuery($request)
+            ->selectRaw('s.source, SUM(s.value) as total_value, SUM(s.stock) as total_stock, COUNT(DISTINCT s.pt_ph) as total_sku, MAX(s.updated_at) as last_updated')
             ->groupBy('s.source')
             ->orderByDesc('total_value')
-            ->get()
-            ->map(fn($r) => [
-                'source'      => $r->source,
-                'total_value' => round((float) $r->total_value),
-                'total_stock' => round((float) $r->total_stock),
-                'total_sku'   => (int) $r->total_sku,
-                'pct'         => round(($r->total_value / $total) * 100, 1),
-            ])
-            ->values()->toArray();
+            ->get();
+
+        $total = (float) ($rows->sum('total_value') ?: 1);
+
+        return $rows->map(fn($r) => [
+            'source'       => $r->source,
+            'total_value'  => round((float) $r->total_value),
+            'total_stock'  => round((float) $r->total_stock),
+            'total_sku'    => (int) $r->total_sku,
+            'pct'          => round(($r->total_value / $total) * 100, 1),
+            'last_updated' => $r->last_updated,
+        ])->values()->toArray();
     }
 
     // -------------------------------------------------------

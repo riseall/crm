@@ -48,16 +48,27 @@
             : String(val === null || val === undefined ? '' : val);
     }
 
-    function getFilters() {
-        return {
-            tahun: $('#filter_tahun').val() || DEFAULT_PERIOD.tahun,
-            bulan: $('#filter_bulan').val() || DEFAULT_PERIOD.bulan,
-            pilar: $('#filter_pilar').val() || [],
-        };
+    function setSectionStatus(statusId, isLoading) {
+        var $el = $('#' + statusId);
+        if (!$el.length) return;
+
+        if (isLoading) {
+            $el.removeClass('d-none')
+                .html('<span class="spinner-border spinner-border-sm text-primary mr-1" role="status" aria-hidden="true"></span>Memuat...');
+        } else {
+            $el.addClass('d-none').empty();
+        }
     }
 
-    function setLoadingState(isLoading) {
-        $('#poRefreshBadge').toggleClass('d-none', !isLoading);
+    function setSectionError(alertId, message) {
+        var $el = $('#' + alertId);
+        if (!$el.length) return;
+
+        if (message) {
+            $el.text(message).removeClass('d-none');
+        } else {
+            $el.addClass('d-none').empty();
+        }
     }
 
     function updateCards(prefix, cards) {
@@ -330,49 +341,51 @@
         renderWarningBadges(warnings);
     }
 
-    function fetchOverview() {
+    function fetchSection(sectionName, payloadKey, statusId, alertId, renderFn, fallbackLabel) {
         if (!cfg.routes || !cfg.routes.data) return;
 
-        setLoadingState(true);
-        $.get(cfg.routes.data, getFilters())
+        setSectionStatus(statusId, true);
+        setSectionError(alertId, '');
+
+        $.ajax({
+            url: cfg.routes.data,
+            method: 'GET',
+            global: false,
+            data: {
+                tahun: DEFAULT_PERIOD.tahun,
+                bulan: DEFAULT_PERIOD.bulan,
+                section: sectionName,
+            },
+        })
             .done(function (res) {
-                renderSalesSection('so', res.selling_out);
-                renderSalesSection('si', res.selling_in);
-                renderStockSection(res.stock);
-            })
-            .fail(function (xhr) {
-                var msg = (xhr.responseJSON && xhr.responseJSON.message) || 'Gagal memuat data Performance Overview.';
-                if (typeof toastr !== 'undefined') {
-                    toastr.error(msg);
-                } else {
-                    console.error(msg);
+                var data = (res && res[payloadKey]) || {};
+                renderFn(data);
+                if (data.error) {
+                    setSectionError(alertId, data.error);
                 }
             })
+            .fail(function (xhr) {
+                var msg = (xhr.responseJSON && xhr.responseJSON.message) || ('Gagal memuat data ' + fallbackLabel + '.');
+                setSectionError(alertId, msg);
+            })
             .always(function () {
-                setLoadingState(false);
+                setSectionStatus(statusId, false);
             });
     }
 
-    function bindEvents() {
-        $('#btnApplyFilter').on('click', function () {
-            fetchOverview();
-        });
+    function fetchAllSections() {
+        fetchSection('selling_out', 'selling_out', 'soSectionStatus', 'soErrorAlert', function (data) {
+            renderSalesSection('so', data);
+        }, 'Selling Out');
 
-        $('#filter_tahun, #filter_bulan, #filter_pilar').on('changed.bs.select change', function () {
-            fetchOverview();
-        });
+        fetchSection('selling_in', 'selling_in', 'siSectionStatus', 'siErrorAlert', function (data) {
+            renderSalesSection('si', data);
+        }, 'Selling In');
 
-        window.addEventListener('filter:reset', function (e) {
-            if (!e.detail || e.detail.id === 'btnResetOverview') {
-                $('#filter_tahun').val(String(DEFAULT_PERIOD.tahun)).selectpicker('refresh');
-                $('#filter_bulan').val(String(DEFAULT_PERIOD.bulan)).selectpicker('refresh');
-                fetchOverview();
-            }
-        });
+        fetchSection('stock', 'stock', 'stockSectionStatus', 'stockErrorAlert', renderStockSection, 'Stock GPJ-Cabang');
     }
 
     $(document).ready(function () {
-        bindEvents();
-        fetchOverview();
+        fetchAllSections();
     });
 })();

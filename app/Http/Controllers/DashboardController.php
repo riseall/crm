@@ -3,12 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\DashboardFilterRequest;
+use App\Models\User;
 use App\Services\CoverageAccessService;
 use App\Services\DashboardService;
 use App\Services\SelloutQueryService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 class DashboardController extends Controller
 {
@@ -105,7 +107,31 @@ class DashboardController extends Controller
 
     public function detailAnggota(Request $request, $nik)
     {
-        abort_unless($this->coverageAccess->canViewDashboardDrilldown(Auth::user()) ?? true, 403);
+        $user = Auth::user();
+        abort_unless($this->coverageAccess->canViewDashboardDrilldown($user), 403);
+
+        $targetNik = trim((string) $nik);
+        if ($user && !$this->coverageAccess->isGlobalAccessUser($user)) {
+            $targetCoverages = DB::connection('db_dwh')
+                ->table('crm_mst_mappings')
+                ->where('cov_nik', $targetNik)
+                ->whereNull('deleted_at')
+                ->pluck('id_coverage')
+                ->filter()
+                ->values();
+
+            $canAccess = $targetCoverages->contains(function ($covId) use ($user) {
+                return $this->coverageAccess->canAccessCoverage($user, (string) $covId);
+            });
+
+            if (!$canAccess) {
+                $exists = $targetCoverages->isNotEmpty() || User::where('nik', $targetNik)->exists();
+                abort(
+                    $exists ? 403 : 404,
+                    $exists ? 'Anda tidak memiliki akses ke anggota ini.' : 'Data anggota dengan NIK ' . $nik . ' tidak ditemukan.'
+                );
+            }
+        }
 
         $data = $this->service->getAnggotaDetail((string) $nik, $request);
 
