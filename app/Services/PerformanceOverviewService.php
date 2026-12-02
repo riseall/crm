@@ -3,12 +3,13 @@
 namespace App\Services;
 
 use App\Http\Requests\DashboardFilterRequest;
-use App\Http\Requests\SellingInFilterRequest;
 use App\Http\Requests\StockFilterRequest;
 use Carbon\Carbon;
 use Carbon\CarbonPeriod;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 
 class PerformanceOverviewService
@@ -30,18 +31,15 @@ class PerformanceOverviewService
         'OGB',
     ];
 
-    private DashboardService $dashboard;
     private SelloutQueryService $selloutQuery;
     private SellingInQueryService $sellingInQuery;
     private StockService $stock;
 
     public function __construct(
-        DashboardService $dashboard,
         SelloutQueryService $selloutQuery,
         SellingInQueryService $sellingInQuery,
         StockService $stock
     ) {
-        $this->dashboard = $dashboard;
         $this->selloutQuery = $selloutQuery;
         $this->sellingInQuery = $sellingInQuery;
         $this->stock = $stock;
@@ -52,63 +50,66 @@ class PerformanceOverviewService
      */
     public function getOverviewData(DashboardFilterRequest $request): array
     {
-        $year = (int) $request->tahun();
-        $month = (int) $request->bulan();
-        $filterPilars = $this->normalizedFilterCanonicalPilars($request);
-
-        $mtdStart = Carbon::parse($request->startDate())->startOfDay();
-        $mtdEnd = Carbon::parse($request->endDate())->endOfDay();
-        $ytdStart = Carbon::create($year, 1, 1)->startOfDay();
-        $ytdEnd = $mtdEnd->copy();
-        $yearStart = Carbon::create($year, 1, 1)->startOfDay();
-        $yearEnd = Carbon::create($year, 12, 31)->endOfDay();
-
-        $mtdReq = $this->makeDashboardSubRequest($request, $mtdStart->toDateString(), $mtdEnd->toDateString());
-        $ytdReq = $this->makeDashboardSubRequest($request, $ytdStart->toDateString(), $ytdEnd->toDateString());
-        $annualReq = $this->makeDashboardSubRequest($request, $yearStart->toDateString(), $yearEnd->toDateString());
-
-        // Target TOP bersumber dari crm_top_marketing untuk Selling Out maupun Selling In.
-        $topMonthly = $this->buildTopByMonth($annualReq);
-        $topYtdByPilar = $this->buildTopByPilar($ytdReq);
-        $topMtdByPilar = $this->buildTopByPilar($mtdReq);
+        $period = $this->resolvePeriod($request);
+        $topStats = $this->buildTopStats(
+            $period['year'],
+            (int) $period['mtdStart']->month,
+            (int) $period['mtdEnd']->month,
+            $request
+        );
 
         return [
-            'meta' => [
-                'tahun'        => $year,
-                'bulan'        => $month,
-                'ytd_label'    => $ytdStart->locale('id')->translatedFormat('d M Y') . ' - ' . $ytdEnd->locale('id')->translatedFormat('d M Y'),
-                'mtd_label'    => $mtdStart->locale('id')->translatedFormat('d M Y') . ' - ' . $mtdEnd->locale('id')->translatedFormat('d M Y'),
-            ],
-            'selling_out' => $this->getSellingOutSection(
-                $ytdReq,
-                $mtdReq,
-                $annualReq,
-                $year,
-                $ytdStart,
-                $ytdEnd,
-                $mtdStart,
-                $mtdEnd,
-                $topMonthly,
-                $topYtdByPilar,
-                $topMtdByPilar,
-                $filterPilars
-            ),
-            'selling_in' => $this->getSellingInSection(
-                $request,
-                $year,
-                $ytdStart,
-                $ytdEnd,
-                $mtdStart,
-                $mtdEnd,
-                $yearStart,
-                $yearEnd,
-                $topMonthly,
-                $topYtdByPilar,
-                $topMtdByPilar,
-                $filterPilars
-            ),
-            'stock' => $this->getStockSection($request, $year, $month),
+            'meta'        => $this->buildMeta($period),
+            'selling_out' => $this->getSellingOutSection($request, $period, $topStats),
+            'selling_in'  => $this->getSellingInSection($request, $period, $topStats),
+            'stock'       => $this->getStockSection($request, $period['year'], $period['month']),
         ];
+    }
+
+    /**
+     * Kumpulkan payload per section agar endpoint dapat dimuat paralel dari frontend.
+     */
+    public function getSectionData(DashboardFilterRequest $request, string $section): array
+    {
+        $period = $this->resolvePeriod($request);
+        $meta = $this->buildMeta($period);
+
+        switch ($section) {
+            case 'selling_out':
+                $topStats = $this->buildTopStats(
+                    $period['year'],
+                    (int) $period['mtdStart']->month,
+                    (int) $period['mtdEnd']->month,
+                    $request
+                );
+
+                return [
+                    'meta'        => $meta,
+                    'selling_out' => $this->getSellingOutSection($request, $period, $topStats),
+                ];
+
+            case 'selling_in':
+                $topStats = $this->buildTopStats(
+                    $period['year'],
+                    (int) $period['mtdStart']->month,
+                    (int) $period['mtdEnd']->month,
+                    $request
+                );
+
+                return [
+                    'meta'       => $meta,
+                    'selling_in' => $this->getSellingInSection($request, $period, $topStats),
+                ];
+
+            case 'stock':
+                return [
+                    'meta'  => $meta,
+                    'stock' => $this->getStockSection($request, $period['year'], $period['month']),
+                ];
+
+            default:
+                return $this->getOverviewData($request);
+        }
     }
 
     /**
@@ -119,131 +120,191 @@ class PerformanceOverviewService
         return $top > 0.0 ? round(($realisasi / $top) * 100, 2) : 0.0;
     }
 
-    private function getSellingOutSection(
-        DashboardFilterRequest $ytdReq,
-        DashboardFilterRequest $mtdReq,
-        DashboardFilterRequest $annualReq,
-        int $year,
-        Carbon $ytdStart,
-        Carbon $ytdEnd,
-        Carbon $mtdStart,
-        Carbon $mtdEnd,
-        array $topMonthly,
-        array $topYtdByPilar,
-        array $topMtdByPilar,
-        array $filterPilars
-    ): array {
-        $ytdRealRows = $this->selloutQuery->baseChartQuery($ytdReq, [
-            $ytdStart->toDateTimeString(),
-            $ytdEnd->toDateTimeString(),
+    private function resolvePeriod(DashboardFilterRequest $request): array
+    {
+        $year = (int) $request->tahun();
+        $month = (int) $request->bulan();
+
+        $mtdStart = Carbon::parse($request->startDate())->startOfDay();
+        $mtdEnd = Carbon::parse($request->endDate())->endOfDay();
+
+        return [
+            'year'         => $year,
+            'month'        => $month,
+            'mtdStart'     => $mtdStart,
+            'mtdEnd'       => $mtdEnd,
+            'ytdStart'     => Carbon::create($year, 1, 1)->startOfDay(),
+            'ytdEnd'       => $mtdEnd->copy(),
+            'yearStart'    => Carbon::create($year, 1, 1)->startOfDay(),
+            'yearEnd'      => Carbon::create($year, 12, 31)->endOfDay(),
+            'filterPilars' => $this->normalizedFilterCanonicalPilars($request),
+        ];
+    }
+
+    private function buildMeta(array $period): array
+    {
+        return [
+            'tahun'     => $period['year'],
+            'bulan'     => $period['month'],
+            'ytd_label' => $period['ytdStart']->locale('id')->translatedFormat('d M Y') . ' - ' . $period['ytdEnd']->locale('id')->translatedFormat('d M Y'),
+            'mtd_label' => $period['mtdStart']->locale('id')->translatedFormat('d M Y') . ' - ' . $period['mtdEnd']->locale('id')->translatedFormat('d M Y'),
+        ];
+    }
+
+    private function getSellingOutSection(DashboardFilterRequest $request, array $period, array $topStats): array
+    {
+        $ytdEndStr = $period['ytdEnd']->toDateTimeString();
+
+        $annualRows = $this->selloutQuery->baseChartQuery($request, [
+            $period['yearStart']->toDateTimeString(),
+            $period['yearEnd']->toDateTimeString(),
         ])
-            ->selectRaw("COALESCE(NULLIF(TRIM(so.pilar_sub), ''), 'LAINNYA') as pilar, SUM(so.netto) as total_netto")
-            ->groupByRaw("COALESCE(NULLIF(TRIM(so.pilar_sub), ''), 'LAINNYA')")
+            ->selectRaw(
+                "MONTH(so.tgl_faktur) as bulan_num, " .
+                "COALESCE(NULLIF(TRIM(so.pilar_sub), ''), 'LAINNYA') as pilar, " .
+                "SUM(so.netto) as total_netto, " .
+                "SUM(CASE WHEN so.tgl_faktur <= ? THEN so.netto ELSE 0 END) as ytd_netto",
+                [$ytdEndStr]
+            )
+            ->groupByRaw("MONTH(so.tgl_faktur), COALESCE(NULLIF(TRIM(so.pilar_sub), ''), 'LAINNYA')")
             ->get();
 
-        $mtdRealRows = $this->selloutQuery->baseChartQuery($mtdReq, [
-            $mtdStart->toDateTimeString(),
-            $mtdEnd->toDateTimeString(),
+        [$realByMonth, $ytdRealByPilar] = $this->accumulateAnnualRows($annualRows);
+
+        $mtdDailyRows = $this->selloutQuery->baseChartQuery($request, [
+            $period['mtdStart']->toDateTimeString(),
+            $period['mtdEnd']->toDateTimeString(),
         ])
-            ->selectRaw("COALESCE(NULLIF(TRIM(so.pilar_sub), ''), 'LAINNYA') as pilar, SUM(so.netto) as total_netto")
-            ->groupByRaw("COALESCE(NULLIF(TRIM(so.pilar_sub), ''), 'LAINNYA')")
+            ->selectRaw(
+                "DATE(so.tgl_faktur) as tanggal, " .
+                "COALESCE(NULLIF(TRIM(so.pilar_sub), ''), 'LAINNYA') as pilar, " .
+                "SUM(so.netto) as total_netto"
+            )
+            ->groupByRaw("DATE(so.tgl_faktur), COALESCE(NULLIF(TRIM(so.pilar_sub), ''), 'LAINNYA')")
             ->get();
 
-        $ytdRealByPilar = $this->aggregatePilarTotals($ytdRealRows);
-        $mtdRealByPilar = $this->aggregatePilarTotals($mtdRealRows);
+        [$dailyByDate, $mtdRealByPilar] = $this->accumulateDailyRows($mtdDailyRows);
 
-        $annualChart = $this->dashboard->getChartPerBulan($annualReq);
-        $mtdDailyChart = $this->dashboard->getChartPerHari($mtdReq);
+        $mtdTopTotal = (float) array_sum($topStats['mtd_by_pilar']);
 
         return $this->assembleSalesSection(
             $ytdRealByPilar,
             $mtdRealByPilar,
-            $topYtdByPilar,
-            $topMtdByPilar,
-            [
-                'labels'    => $annualChart['labels'] ?? [],
-                'realisasi' => $annualChart['data'] ?? [],
-                'top'       => array_values(array_map(fn($val) => round((float) $val), $topMonthly)),
-                'period'    => (string) $year,
-            ],
-            [
-                'labels'    => $mtdDailyChart['labels'] ?? [],
-                'realisasi' => $mtdDailyChart['data'] ?? [],
-                'top'       => $mtdDailyChart['top_data'] ?? [],
-                'period'    => $mtdDailyChart['period'] ?? '',
-            ],
-            $filterPilars
+            $topStats['ytd_by_pilar'],
+            $topStats['mtd_by_pilar'],
+            $this->buildMonthlyComparisonChart($realByMonth, $topStats['monthly'], $period['year']),
+            $this->buildDailyChart($dailyByDate, $period['mtdStart'], $period['mtdEnd'], true, $mtdTopTotal),
+            $period['filterPilars']
         );
     }
 
-    private function getSellingInSection(
-        DashboardFilterRequest $baseRequest,
-        int $year,
-        Carbon $ytdStart,
-        Carbon $ytdEnd,
-        Carbon $mtdStart,
-        Carbon $mtdEnd,
-        Carbon $yearStart,
-        Carbon $yearEnd,
-        array $topMonthly,
-        array $topYtdByPilar,
-        array $topMtdByPilar,
-        array $filterPilars
-    ): array {
-        $siReq = $this->makeSellingInRequest($baseRequest, $mtdStart->toDateString(), $mtdEnd->toDateString());
-        $pilarExpr = $this->sellingInQuery->promoPilarSql('si.tr_promo');
+    private function getSellingInSection(DashboardFilterRequest $request, array $period, array $topStats): array
+    {
+        $rawPilars = $request->filled('pilar')
+            ? collect((array) $request->input('pilar'))
+                ->map(fn($p) => strtoupper(trim((string) $p)))
+                ->values()
+                ->all()
+            : [];
 
-        $ytdRealRows = $this->sellingInQuery->baseTransactionQuery($siReq, [
-            $ytdStart->toDateString(),
-            $ytdEnd->toDateString(),
-        ])
-            ->selectRaw("{$pilarExpr} as pilar, SUM(si.netto) as total_netto")
-            ->groupByRaw($pilarExpr)
-            ->get();
+        try {
+            $pilarExpr = $this->sellingInQuery->promoPilarSql('tr_promo');
+            $nettoExpr = '(tr_price * (tr_qty * -1))';
+            $ytdEndStr = $period['ytdEnd']->toDateTimeString();
 
-        $mtdRealRows = $this->sellingInQuery->baseTransactionQuery($siReq, [
-            $mtdStart->toDateString(),
-            $mtdEnd->toDateString(),
-        ])
-            ->selectRaw("{$pilarExpr} as pilar, SUM(si.netto) as total_netto")
-            ->groupByRaw($pilarExpr)
-            ->get();
+            $annualRows = $this->sellingInQuery->directTransactionQuery([
+                $period['yearStart']->toDateString(),
+                $period['yearEnd']->toDateString(),
+            ], $rawPilars)
+                ->selectRaw(
+                    "MONTH(tr_eff_date) as bulan_num, " .
+                    "{$pilarExpr} as pilar, " .
+                    "SUM({$nettoExpr}) as total_netto, " .
+                    "SUM(CASE WHEN tr_eff_date <= ? THEN {$nettoExpr} ELSE 0 END) as ytd_netto",
+                    [$ytdEndStr]
+                )
+                ->groupByRaw("MONTH(tr_eff_date), {$pilarExpr}")
+                ->get();
 
-        $ytdRealByPilar = $this->aggregatePilarTotals($ytdRealRows);
-        $mtdRealByPilar = $this->aggregatePilarTotals($mtdRealRows);
+            [$realByMonth, $ytdRealByPilar] = $this->accumulateAnnualRows($annualRows);
 
-        $monthlyRows = $this->sellingInQuery->baseTransactionQuery($siReq, [
-            $yearStart->toDateString(),
-            $yearEnd->toDateString(),
-        ])
-            ->selectRaw("MONTH(si.tr_eff_date) as bulan_num, SUM(si.netto) as total_netto")
-            ->groupByRaw('MONTH(si.tr_eff_date)')
-            ->get()
-            ->keyBy('bulan_num');
+            $mtdDailyRows = $this->sellingInQuery->directTransactionQuery([
+                $period['mtdStart']->toDateString(),
+                $period['mtdEnd']->toDateString(),
+            ], $rawPilars)
+                ->selectRaw(
+                    "DATE(tr_eff_date) as tanggal, " .
+                    "{$pilarExpr} as pilar, " .
+                    "SUM({$nettoExpr}) as total_netto"
+                )
+                ->groupByRaw("DATE(tr_eff_date), {$pilarExpr}")
+                ->get();
 
-        $realByMonth = [];
-        for ($m = 1; $m <= 12; $m++) {
-            $realByMonth[$m] = $monthlyRows->has($m) ? (float) $monthlyRows[$m]->total_netto : 0.0;
+            [$dailyByDate, $mtdRealByPilar] = $this->accumulateDailyRows($mtdDailyRows);
+
+            return $this->assembleSalesSection(
+                $ytdRealByPilar,
+                $mtdRealByPilar,
+                $topStats['ytd_by_pilar'],
+                $topStats['mtd_by_pilar'],
+                $this->buildMonthlyComparisonChart($realByMonth, $topStats['monthly'], $period['year']),
+                $this->buildDailyChart($dailyByDate, $period['mtdStart'], $period['mtdEnd']),
+                $period['filterPilars']
+            );
+        } catch (\Throwable $e) {
+            Log::warning('PerformanceOverview Selling In error: ' . $e->getMessage(), [
+                'tahun' => $period['year'],
+                'bulan' => $period['month'],
+            ]);
+
+            $fallback = $this->assembleSalesSection(
+                [],
+                [],
+                $topStats['ytd_by_pilar'],
+                $topStats['mtd_by_pilar'],
+                $this->buildMonthlyComparisonChart([], $topStats['monthly'], $period['year']),
+                $this->buildDailyChart([], $period['mtdStart'], $period['mtdEnd']),
+                $period['filterPilars']
+            );
+            $fallback['error'] = 'Data Selling In gagal dimuat karena gangguan koneksi database EIS.';
+
+            return $fallback;
+        }
+    }
+
+    private function accumulateAnnualRows(Collection $rows): array
+    {
+        $realByMonth = array_fill(1, 12, 0.0);
+        $ytdRealByPilar = [];
+
+        foreach ($rows as $row) {
+            $m = (int) $row->bulan_num;
+            if ($m >= 1 && $m <= 12) {
+                $realByMonth[$m] += (float) $row->total_netto;
+            }
+
+            $pilar = $this->selloutQuery->canonicalPilar($row->pilar);
+            $ytdRealByPilar[$pilar] = ($ytdRealByPilar[$pilar] ?? 0.0) + (float) $row->ytd_netto;
         }
 
-        $dailyRows = $this->sellingInQuery->baseTransactionQuery($siReq, [
-            $mtdStart->toDateString(),
-            $mtdEnd->toDateString(),
-        ])
-            ->selectRaw('DATE(si.tr_eff_date) as tanggal, SUM(si.netto) as total_netto')
-            ->groupByRaw('DATE(si.tr_eff_date)')
-            ->get()
-            ->keyBy('tanggal');
+        return [$realByMonth, $ytdRealByPilar];
+    }
 
-        return $this->assembleSalesSection(
-            $ytdRealByPilar,
-            $mtdRealByPilar,
-            $topYtdByPilar,
-            $topMtdByPilar,
-            $this->buildMonthlyComparisonChart($realByMonth, $topMonthly, $year),
-            $this->buildDailyChart($dailyRows, $mtdStart, $mtdEnd),
-            $filterPilars
-        );
+    private function accumulateDailyRows(Collection $rows): array
+    {
+        $dailyByDate = [];
+        $mtdRealByPilar = [];
+
+        foreach ($rows as $row) {
+            $tanggal = (string) $row->tanggal;
+            $val = (float) $row->total_netto;
+            $dailyByDate[$tanggal] = ($dailyByDate[$tanggal] ?? 0.0) + $val;
+
+            $pilar = $this->selloutQuery->canonicalPilar($row->pilar);
+            $mtdRealByPilar[$pilar] = ($mtdRealByPilar[$pilar] ?? 0.0) + $val;
+        }
+
+        return [$dailyByDate, $mtdRealByPilar];
     }
 
     private function assembleSalesSection(
@@ -291,7 +352,7 @@ class PerformanceOverviewService
         $totalValue = (float) $cabangSources->sum('total_value');
 
         $distNames = $cabangSources->pluck('source')->filter()->unique()->all();
-        $avgSoByDist = $this->getAverageSellout3Months($year, $month, $distNames);
+        $avgSoByDist = $this->getAverageSellout3Months($request, $year, $month, $distNames);
 
         $totalAvgSo = 0.0;
         $tableRows = $cabangSources->map(function ($row) use ($avgSoByDist, &$totalAvgSo) {
@@ -311,12 +372,13 @@ class PerformanceOverviewService
 
         $totalIdx = $totalValue > 0 ? round($totalAvgSo / $totalValue, 2) : 0.0;
 
-        $lastUpdated = $this->latestStockUpdatedAt();
+        $lastUpdatedRaw = $sources->pluck('last_updated')->filter()->max();
+        $lastUpdated = $lastUpdatedRaw ? Carbon::parse($lastUpdatedRaw) : null;
         $gpjRow = $sources->firstWhere('source', 'GPJ');
         $liveGpj = (float) ($gpjRow ? ($gpjRow['total_value'] ?? 0) : 0);
         $liveCabang = $totalValue;
 
-        $chartMonthly = $this->buildStockMonthlyChart($year, $month, $lastUpdated, $liveGpj, $liveCabang, $request->filled('pilar'));
+        $chartMonthly = $this->buildStockMonthlyChart($year, $lastUpdated, $liveGpj, $liveCabang, $request->filled('pilar'));
 
         return [
             'chart_monthly' => $chartMonthly,
@@ -337,32 +399,42 @@ class PerformanceOverviewService
      * Hitung rata-rata penjualan Netto Selling Out selama 3 bulan terakhir per distributor.
      * Rumus Indeks Stock resmi: (Average penjualan SO selama 3 bulan (Netto) / Stock terakhir (hjp)).
      */
-    private function getAverageSellout3Months(int $year, int $month, array $distributors): Collection
+    private function getAverageSellout3Months(DashboardFilterRequest $request, int $year, int $month, array $distributors): Collection
     {
         if (empty($distributors)) {
             return collect();
         }
 
         $targetDate = Carbon::create($year, $month, 1);
-        $startDate = $targetDate->copy()->subMonths(2)->startOfMonth()->toDateString();
-        $endDate = $targetDate->copy()->endOfMonth()->toDateString();
+        $startDate = $targetDate->copy()->subMonths(2)->startOfMonth()->toDateTimeString();
+        $endDate = $targetDate->copy()->endOfMonth()->toDateTimeString();
 
-        return DB::connection('db_dwh')
+        $query = DB::connection('db_dwh')
             ->table('crm_sellout_summary')
             ->select(
                 DB::raw('UPPER(dist) as distributor'),
                 DB::raw('COALESCE(SUM(netto), 0) / 3 as avg_so_3m')
             )
             ->whereIn('dist', $distributors)
-            ->whereBetween('tgl_faktur', [$startDate, $endDate])
-            ->groupBy(DB::raw('UPPER(dist)'))
+            ->whereBetween('tgl_faktur', [$startDate, $endDate]);
+
+        if ($request->filled('pilar')) {
+            $pilars = array_map(
+                'strtoupper',
+                $this->selloutQuery->expandPilarFilterValues((array) $request->input('pilar'))
+            );
+            if (!empty($pilars)) {
+                $query->whereIn(DB::raw('UPPER(TRIM(pilar_sub))'), $pilars);
+            }
+        }
+
+        return $query->groupBy(DB::raw('UPPER(dist)'))
             ->get()
             ->keyBy('distributor');
     }
 
     private function buildStockMonthlyChart(
         int $year,
-        int $activeMonth,
         ?Carbon $lastUpdated,
         float $liveGpj,
         float $liveCabang,
@@ -392,15 +464,13 @@ class PerformanceOverviewService
             }
         }
 
-        // Fallback/overlay data terkini agar grafik langsung tampil jika snapshot bulan berjalan belum terisi atau filter pilar aktif.
-        $liveMonth = $lastUpdated && (int) $lastUpdated->year === $year
-            ? (int) $lastUpdated->month
-            : $activeMonth;
-
-        if ($hasPilarFilter || ($liveMonth >= 1 && $liveMonth <= 12 && $gpjSeries[$liveMonth] == 0.0 && $cabangSeries[$liveMonth] == 0.0)) {
-            $targetMonth = $hasPilarFilter ? $activeMonth : $liveMonth;
-            $gpjSeries[$targetMonth] = round($liveGpj);
-            $cabangSeries[$targetMonth] = round($liveCabang);
+        // Overlay data live hanya pada tahun berjalan sesuai stempel waktu stock agar tahun historis tidak tertimpa data saat ini.
+        if ($lastUpdated && (int) $lastUpdated->year === $year) {
+            $liveMonth = (int) $lastUpdated->month;
+            if ($liveMonth >= 1 && $liveMonth <= 12) {
+                $gpjSeries[$liveMonth] = round($liveGpj);
+                $cabangSeries[$liveMonth] = round($liveCabang);
+            }
         }
 
         return [
@@ -411,50 +481,53 @@ class PerformanceOverviewService
         ];
     }
 
-    private function buildTopByMonth(DashboardFilterRequest $annualRequest): array
+    /**
+     * Ambil dan cache target TOP setahun penuh dalam 1 query sehingga dapat dipakai paralel oleh Selling Out & Selling In.
+     */
+    private function buildTopStats(int $year, int $mtdStartMonth, int $mtdEndMonth, DashboardFilterRequest $request): array
     {
-        $rows = $this->selloutQuery->topMarketingBaseQuery($annualRequest, false)
-            ->select('top.bulan', DB::raw('COALESCE(SUM(top.val_net), 0) as total_top'))
-            ->groupBy('top.bulan')
-            ->get()
-            ->keyBy('bulan');
+        $cacheKey = $this->selloutQuery->cacheKey(
+            'po_top_v1',
+            $request,
+            "{$year}-{$mtdStartMonth}-{$mtdEndMonth}"
+        );
 
-        $result = [];
-        for ($m = 1; $m <= 12; $m++) {
-            $result[$m] = $rows->has($m) ? (float) $rows[$m]->total_top : 0.0;
-        }
+        return Cache::remember($cacheKey, $this->selloutQuery->cacheTtl(), function () use ($year, $mtdStartMonth, $mtdEndMonth, $request) {
+            $rows = $this->selloutQuery->topMarketingYearQuery($year, $request, true)
+                ->select(
+                    'top.bulan',
+                    DB::raw("COALESCE(NULLIF(TRIM(top.pilar), ''), 'LAINNYA') as pilar"),
+                    DB::raw('COALESCE(SUM(top.val_net), 0) as total_top')
+                )
+                ->groupBy('top.bulan', DB::raw("COALESCE(NULLIF(TRIM(top.pilar), ''), 'LAINNYA')"))
+                ->get();
 
-        return $result;
-    }
+            $monthly = array_fill(1, 12, 0.0);
+            $ytdByPilar = [];
+            $mtdByPilar = [];
 
-    private function buildTopByPilar(DashboardFilterRequest $request): array
-    {
-        $rows = $this->selloutQuery->topMarketingBaseQuery($request, false)
-            ->select(
-                DB::raw("COALESCE(NULLIF(TRIM(top.pilar), ''), 'LAINNYA') as pilar"),
-                DB::raw('COALESCE(SUM(top.val_net), 0) as total_top')
-            )
-            ->groupByRaw("COALESCE(NULLIF(TRIM(top.pilar), ''), 'LAINNYA')")
-            ->get();
+            foreach ($rows as $row) {
+                $bulan = (int) $row->bulan;
+                $val = (float) $row->total_top;
+                $pilar = $this->selloutQuery->canonicalPilar($row->pilar);
 
-        $totals = [];
-        foreach ($rows as $row) {
-            $key = $this->selloutQuery->canonicalPilar($row->pilar);
-            $totals[$key] = ($totals[$key] ?? 0.0) + (float) $row->total_top;
-        }
+                if ($bulan >= 1 && $bulan <= 12) {
+                    $monthly[$bulan] += $val;
+                }
+                if ($bulan >= 1 && $bulan <= $mtdEndMonth) {
+                    $ytdByPilar[$pilar] = ($ytdByPilar[$pilar] ?? 0.0) + $val;
+                }
+                if ($bulan >= $mtdStartMonth && $bulan <= $mtdEndMonth) {
+                    $mtdByPilar[$pilar] = ($mtdByPilar[$pilar] ?? 0.0) + $val;
+                }
+            }
 
-        return $totals;
-    }
-
-    private function aggregatePilarTotals(Collection $rows): array
-    {
-        $totals = [];
-        foreach ($rows as $row) {
-            $key = $this->selloutQuery->canonicalPilar($row->pilar);
-            $totals[$key] = ($totals[$key] ?? 0.0) + (float) $row->total_netto;
-        }
-
-        return $totals;
+            return [
+                'monthly'      => $monthly,
+                'ytd_by_pilar' => $ytdByPilar,
+                'mtd_by_pilar' => $mtdByPilar,
+            ];
+        });
     }
 
     private function buildPilarComparisonTable(array $realByPilar, array $topByPilar, array $filterPilars): array
@@ -533,24 +606,44 @@ class PerformanceOverviewService
         ];
     }
 
-    private function buildDailyChart(Collection $dailyRows, Carbon $start, Carbon $end): array
-    {
+    private function buildDailyChart(
+        array $dailyByDate,
+        Carbon $start,
+        Carbon $end,
+        bool $cumulative = false,
+        ?float $topTarget = null
+    ): array {
         $labels = [];
         $realData = [];
+        $topData = [];
 
-        $period = CarbonPeriod::create($start->copy()->startOfDay(), $end->copy()->startOfDay());
+        $today = Carbon::today();
+        $chartStart = $start->copy()->startOfDay();
+        $chartEnd = $end->copy()->startOfDay();
+        if ($chartStart->lte($today) && $chartEnd->gt($today)) {
+            $chartEnd = $today->copy();
+        }
+
+        $roundedTop = $topTarget !== null ? round($topTarget) : null;
+        $runningTotal = 0.0;
+        $period = CarbonPeriod::create($chartStart, $chartEnd);
+
         foreach ($period as $date) {
             $key = $date->toDateString();
-            $daily = $dailyRows->has($key) ? (float) $dailyRows[$key]->total_netto : 0.0;
+            $daily = (float) ($dailyByDate[$key] ?? 0.0);
+            $value = $cumulative ? ($runningTotal += $daily) : $daily;
 
             $labels[] = $date->locale('id')->translatedFormat('d M');
-            $realData[] = round($daily);
+            $realData[] = round($value);
+            if ($roundedTop !== null) {
+                $topData[] = $roundedTop;
+            }
         }
 
         return [
             'labels'    => $labels,
             'realisasi' => $realData,
-            'top'       => [],
+            'top'       => $topData,
             'period'    => $start->locale('id')->translatedFormat('d M Y') . ' - ' . $end->locale('id')->translatedFormat('d M Y'),
         ];
     }
@@ -565,15 +658,6 @@ class PerformanceOverviewService
         return $labels;
     }
 
-    private function latestStockUpdatedAt(): ?Carbon
-    {
-        $raw = DB::connection('db_dwh')
-            ->table('crm_stock_summary')
-            ->max('updated_at');
-
-        return $raw ? Carbon::parse($raw) : null;
-    }
-
     private function normalizedFilterCanonicalPilars(DashboardFilterRequest $request): array
     {
         if (!$request->filled('pilar')) {
@@ -585,41 +669,6 @@ class PerformanceOverviewService
             ->unique()
             ->values()
             ->all();
-    }
-
-    private function makeDashboardSubRequest(DashboardFilterRequest $base, string $startDate, string $endDate): DashboardFilterRequest
-    {
-        $params = [
-            'tahun'      => $base->tahun(),
-            'bulan'      => $base->bulan(),
-            'start_date' => $startDate,
-            'end_date'   => $endDate,
-        ];
-
-        if ($base->filled('pilar')) {
-            $params['pilar'] = $base->input('pilar');
-        }
-
-        return new DashboardFilterRequest($params);
-    }
-
-    private function makeSellingInRequest(DashboardFilterRequest $base, string $startDate, string $endDate): SellingInFilterRequest
-    {
-        $params = [
-            'tahun'      => (int) $base->tahun(),
-            'bulan'      => (int) $base->bulan(),
-            'start_date' => $startDate,
-            'end_date'   => $endDate,
-        ];
-
-        if ($base->filled('pilar')) {
-            $params['pilar'] = collect((array) $base->input('pilar'))
-                ->map(fn($p) => strtoupper(trim((string) $p)))
-                ->values()
-                ->all();
-        }
-
-        return new SellingInFilterRequest($params);
     }
 
     private function makeStockRequest(DashboardFilterRequest $base): StockFilterRequest

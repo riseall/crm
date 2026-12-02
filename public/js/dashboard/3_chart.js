@@ -774,8 +774,10 @@ Dashboard.Charts = (function ($, H) {
 
         if (res.allow_toggle === false) {
             $("#raceModeToggle").hide();
+            $("#tableModeToggle").hide();
         } else {
             $("#raceModeToggle").show();
+            $("#tableModeToggle").show();
             if (res.mode) {
                 currentRaceMode = res.mode;
                 var r = $("#raceModeToggle input[value='" + res.mode + "']");

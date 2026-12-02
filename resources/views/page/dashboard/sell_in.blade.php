@@ -1,20 +1,13 @@
 @extends('layouts.app', ['title' => 'Monitoring Selling In'])
 
 @section('content')
-    <x-filter-bar :months="$months" :years="$years" :pilars="$pilars" title="Monitoring Selling In"
-        subtitle="Pantau performa selling in berdasarkan data transaksi terbaru" icon="fa-chart-line" :show-bulan="false"
-        :show-tahun="false" :show-period="true" id-start-date="filterStartDate" id-end-date="filterEndDate" id-pilar="filterPilar"
-        id-apply="btnApply" :show-reset="true" id-reset="btnResetSellingIn">
-        <div class="filter-item filter-item-product">
-            <label class="font-size-xs font-weight-bolder text-dark-75 mb-1 d-block">Produk</label>
-            <select id="filterProduct" class="form-control form-control-sm select2-product" style="width: 100%;"
-                multiple></select>
-        </div>
-        <div class="filter-item">
-            <label class="font-size-xs font-weight-bolder text-dark-75 mb-1 d-block">PM</label>
-            <select id="filterPm" class="form-control form-control-sm select2-pm" style="width: 100%;" multiple></select>
-        </div>
-    </x-filter-bar>
+    <x-filter-bar :months="$months" :years="$years" :pilars="$pilars" :products="$products" :pms="$pms"
+        title="Monitoring Selling In" subtitle="Pantau performa selling in berdasarkan data transaksi terbaru"
+        icon="fa-chart-line" :show-bulan="false" :show-tahun="false" :show-period="true"
+        :show-pilar="true" :show-product="true" :show-pm="true"
+        id-start-date="filterStartDate" id-end-date="filterEndDate" id-pilar="filterPilar"
+        id-product="filterProduct" id-pm="filterPm"
+        id-apply="btnApply" :show-reset="true" id-reset="btnResetSellingIn" />
 
     <div class="row mb-3 mb-md-4">
         <div class="col-12 col-lg-4 mb-3 mb-lg-0">
@@ -101,9 +94,9 @@
         <th>Nama Produk</th>
         <th>Pilar</th>
         <th>PM</th>
-        <th class="text-end">Qty</th>
-        <th class="text-end">Harga</th>
-        <th class="text-end">Value</th>
+        <th class="text-right">Qty</th>
+        <th class="text-right">Harga</th>
+        <th class="text-right">Value</th>
     </x-datatable-card>
 @endsection
 
@@ -123,8 +116,6 @@
                 'topPm' => route('selling-in.top-pm'),
                 'topProduk' => route('selling-in.top-produk'),
                 'table' => route('selling-in.table'),
-                'productLookup' => route('product.produk'),
-                'pmLookup' => route('selling-in.pm-lookup'),
             ],
             'csrf' => csrf_token(),
         ];
@@ -132,6 +123,9 @@
 
     <script>
         window.SellingInDashboardConfig = @json($sellingInDashboardConfig);
+    </script>
+    <script
+        src="{{ asset('js/dashboard/1_helper_rupiah.js') }}?v={{ filemtime(public_path('js/dashboard/1_helper_rupiah.js')) }}">
     </script>
     <script
         src="{{ asset('js/dashboard/date-range-filter.js') }}?v={{ filemtime(public_path('js/dashboard/date-range-filter.js')) }}">

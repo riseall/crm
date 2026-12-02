@@ -194,10 +194,12 @@
             today: @json(date('Y-m-d')),
             routes: {
                 data: "{{ route('visit-details.data') }}",
+                table: "{{ route('visit-details.table') }}",
                 outletLookup: "{{ route('visits.outlet-lookup') }}"
             }
         };
     </script>
+    <script src="{{ asset('js/visit/map-shared.js') }}?v={{ filemtime(public_path('js/visit/map-shared.js')) }}"></script>
     <script src="{{ asset('js/visit-detail/index.js') }}?v={{ filemtime(public_path('js/visit-detail/index.js')) }}">
     </script>
 @endpush

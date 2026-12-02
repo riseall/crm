@@ -167,8 +167,6 @@
         </div>
     </div>
 
-    {{-- Modal Detail jika dibutuhkan --}}
-    @include('page.visit.modal')
 @endsection
 
 @push('scripts')
@@ -185,10 +183,12 @@
             today: @json(date('Y-m-d')),
             routes: {
                 data: "{{ route('visits.data') }}",
+                table: "{{ route('visits.table') }}",
                 detailDoctors: "{{ route('visits.detail-doctors') }}",
                 outletLookup: "{{ route('visits.outlet-lookup') }}"
             }
         };
     </script>
+    <script src="{{ asset('js/visit/map-shared.js') }}?v={{ filemtime(public_path('js/visit/map-shared.js')) }}"></script>
     <script src="{{ asset('js/visit/index.js') }}?v={{ filemtime(public_path('js/visit/index.js')) }}"></script>
 @endpush

@@ -15,36 +15,29 @@ class SellingInFilterRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         $this->merge([
-            'pilar'       => $this->normalizePilarInput(),
-            'product'     => $this->normalizeArrayInput('product'),
-            'distributor' => $this->normalizeArrayInput('distributor'),
-            'pm'          => $this->normalizeArrayInput('pm'),
+            'pilar'   => $this->normalizePilarInput(),
+            'product' => $this->normalizeArrayInput('product'),
+            'pm'      => $this->normalizeArrayInput('pm'),
         ]);
     }
 
     public function rules(): array
     {
         return [
-            'bulan'       => ['nullable', 'integer', 'between:1,12'],
-            'tahun'       => ['nullable', 'integer', 'min:2000'],
-            'start_date'  => ['nullable', 'date_format:Y-m-d', 'required_with:end_date'],
-            'end_date'    => ['nullable', 'date_format:Y-m-d', 'required_with:start_date', 'after_or_equal:start_date'],
-            'pilar'       => ['nullable', 'array'],
-            'pilar.*'     => ['string', 'distinct', 'in:ETHIPROM,ETHICOM,ETHICAL,OGB,OTC,EXPORT'],
-            'product'     => ['nullable', 'array'],
-            'product.*'   => ['string', 'distinct', 'max:50'],
-            'distributor'  => ['nullable', 'array'],
-            'distributor.*' => ['string', 'distinct', 'in:KFTD,AAM,METD'],
+            'bulan'        => ['nullable', 'integer', 'between:1,12'],
+            'tahun'        => ['nullable', 'integer', 'min:2000'],
+            'start_date'   => ['nullable', 'date_format:Y-m-d', 'required_with:end_date'],
+            'end_date'     => ['nullable', 'date_format:Y-m-d', 'required_with:start_date', 'after_or_equal:start_date'],
+            'pilar'        => ['nullable', 'array'],
+            'pilar.*'      => ['string', 'distinct', 'in:ETHIPROM,ETHICOM,ETHICAL,OGB,OTC,ALKES,TOLL IN,EXPORT'],
+            'product'      => ['nullable', 'array'],
+            'product.*'    => ['string', 'distinct', 'max:50'],
             'pm'           => ['nullable', 'array'],
             'pm.*'         => ['string', 'distinct', 'max:20'],
             'search'       => ['nullable'],
             'search.value' => ['nullable', 'string', 'max:100'],
         ];
     }
-
-    // -------------------------------------------------------
-    // Helpers — periode aktif
-    // -------------------------------------------------------
 
     public function bulan(): int
     {
@@ -82,18 +75,42 @@ class SellingInFilterRequest extends FormRequest
         return Carbon::create($this->tahun(), $this->bulan(), 1)->endOfMonth()->toDateString();
     }
 
-    // Periode bulan sebelumnya — untuk growth calculation
+    /**
+     * Potong akhir periode pada hari ini bila rentang mencakup bulan berjalan agar perbandingan apple-to-apple.
+     */
+    public function effectiveEndDate(): string
+    {
+        $start = Carbon::parse($this->startDate())->startOfDay();
+        $end = Carbon::parse($this->endDate())->startOfDay();
+        $today = Carbon::today();
+
+        if ($start->lte($today) && $end->gt($today)) {
+            return $today->toDateString();
+        }
+
+        return $end->toDateString();
+    }
+
     public function prevStartDate(): string
     {
-        $start = Carbon::parse($this->startDate());
-        $days = $start->diffInDays(Carbon::parse($this->endDate())) + 1;
-
-        return $start->copy()->subDays($days)->toDateString();
+        return $this->effectivePrevDateRange()[0];
     }
 
     public function prevEndDate(): string
     {
-        return Carbon::parse($this->startDate())->subDay()->toDateString();
+        return $this->effectivePrevDateRange()[1];
+    }
+
+    public function effectivePrevDateRange(): array
+    {
+        $start = Carbon::parse($this->startDate())->startOfDay();
+        $end = Carbon::parse($this->effectiveEndDate())->startOfDay();
+        $days = $start->diffInDays($end) + 1;
+
+        return [
+            $start->copy()->subDays($days)->toDateString(),
+            $start->copy()->subDay()->toDateString(),
+        ];
     }
 
     private function normalizeArrayInput(string $key): ?array
@@ -122,7 +139,17 @@ class SellingInFilterRequest extends FormRequest
         }
 
         return collect($pilars)
-            ->map(fn($pilar) => strtoupper($pilar) === 'GENERIK' ? 'OGB' : strtoupper($pilar))
+            ->flatMap(function (string $pilar): array {
+                $upper = strtoupper($pilar);
+                if ($upper === 'GENERIK') {
+                    return ['OGB'];
+                }
+                if ($upper === 'ETHICAL') {
+                    return ['ETHICOM', 'ETHIPROM'];
+                }
+
+                return [$upper];
+            })
             ->unique()
             ->sort()
             ->values()

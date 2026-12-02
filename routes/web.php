@@ -66,7 +66,6 @@ Route::middleware('auth')->group(function () {
         Route::get('/history', [OutletPerformanceController::class, 'index'])->name('history');
         Route::get('/history/summary', [OutletPerformanceController::class, 'summary'])->name('history.summary');
         Route::get('/history/class-data', [OutletPerformanceController::class, 'classData'])->name('history.class_data');
-        Route::get('/history/data', [OutletPerformanceController::class, 'data'])->name('history.data');
     });
 
     // Simulation Role Switcher
@@ -169,7 +168,6 @@ Route::middleware('auth')->group(function () {
         Route::post('top-pm',       [SellingInController::class, 'getTopPm'])->name('top-pm');
         Route::post('top-produk',   [SellingInController::class, 'getTopProduk'])->name('top-produk');
         Route::post('table',        [SellingInController::class, 'getTableDetail'])->name('table');
-        Route::get('pm-lookup',     [SellingInController::class, 'getPmLookup'])->name('pm-lookup');
     });
 
     //Stock
@@ -184,18 +182,22 @@ Route::middleware('auth')->group(function () {
     });
 
     // Visit & Heatmap
+    Route::middleware(['permission:view-kunjungan-realisasi|view-detail-kunjungan'])
+        ->get('/visits/outlet-lookup', [VisitController::class, 'getOutletLookup'])
+        ->name('visits.outlet-lookup');
+
     Route::middleware(['permission:view-kunjungan-realisasi'])->prefix('visits')->name('visits.')->group(function () {
         Route::get('/', [VisitController::class, 'index'])->name('index');
         Route::get('/data', [VisitController::class, 'getVisitData'])->name('data');
-        Route::get('/data-by-sales', [VisitController::class, 'getVisitDataBySales'])->name('data-by-sales');
+        Route::get('/table', [VisitController::class, 'getVisitTable'])->name('table');
         Route::get('/detail-doctors', [VisitController::class, 'getDoctorVisitDetails'])->name('detail-doctors');
-        Route::get('/outlet-lookup', [VisitController::class, 'getOutletLookup'])->name('outlet-lookup');
     });
 
     // Monitoring Detail Kunjungan (Menu Baru)
     Route::middleware(['permission:view-detail-kunjungan'])->prefix('visit-details')->name('visit-details.')->group(function () {
         Route::get('/', [VisitDetailController::class, 'index'])->name('index');
         Route::get('/data', [VisitDetailController::class, 'getData'])->name('data');
+        Route::get('/table', [VisitDetailController::class, 'getTable'])->name('table');
     });
 
     Route::post('/notifications/coverage/read', function () {
