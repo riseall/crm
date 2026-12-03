@@ -2,20 +2,16 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Requests\DashboardFilterRequest;
 use App\Models\CrmMstCust;
 use App\Models\CrmMstCustCov;
 use App\Models\CrmMstCustDist;
-use App\Models\Mapping;
 use App\Services\CoverageAccessService;
 use App\Services\SelloutQueryService;
 use App\Services\UnmappedSelloutService;
-use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Validation\ValidationException;
 use Yajra\DataTables\Facades\DataTables;
 
 class OutletController extends Controller
@@ -60,12 +56,16 @@ class OutletController extends Controller
 
     private function dwhTable(string $table): string
     {
-        return DB::connection('db_dwh')->getDatabaseName() . '.' . $table;
+        $conn = DB::connection('db_dwh');
+
+        return $conn->getDriverName() === 'sqlite' ? $table : $conn->getDatabaseName() . '.' . $table;
     }
 
     private function authTable(string $table): string
     {
-        return DB::connection('mysql')->getDatabaseName() . '.' . $table;
+        $conn = DB::connection('mysql');
+
+        return $conn->getDriverName() === 'sqlite' ? $table : $conn->getDatabaseName() . '.' . $table;
     }
 
     private function dwhQuery(string $table): \Illuminate\Database\Query\Builder
@@ -73,42 +73,111 @@ class OutletController extends Controller
         return DB::connection('db_dwh')->table($table);
     }
 
+    private function getLatestCoverageData(): array
+    {
+        $key = 'outlet:latest_coverage_data:' . SelloutQueryService::cacheVersion('sellout');
+
+        return Cache::remember($key, 60, function () {
+            $latestIds = $this->dwhQuery('crm_mst_mappings')
+                ->selectRaw('MAX(id) as id')
+                ->whereNull('deleted_at')
+                ->groupBy('id_coverage')
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+
+            if (empty($latestIds)) {
+                return ['latest_ids' => [], 'by_coverage' => []];
+            }
+
+            $mappings = $this->dwhQuery('crm_mst_mappings')
+                ->whereIn('id', $latestIds)
+                ->get(['id', 'id_coverage', 'cov_nik', 'valid_to', 'is_active']);
+
+            $niks = $mappings->pluck('cov_nik')->filter()->unique()->values()->all();
+            $users = empty($niks)
+                ? []
+                : DB::connection('mysql')->table('users')->whereIn('nik', $niks)->pluck('name', 'nik')->all();
+
+            $byCoverage = [];
+            foreach ($mappings as $m) {
+                $byCoverage[$m->id_coverage] = [
+                    'mapping_id' => $m->id,
+                    'cov_nik'    => $m->cov_nik,
+                    'valid_to'   => $m->valid_to,
+                    'is_active'  => (bool) $m->is_active,
+                    'user_name'  => $m->cov_nik ? ($users[$m->cov_nik] ?? null) : null,
+                ];
+            }
+
+            return [
+                'latest_ids'  => $latestIds,
+                'by_coverage' => $byCoverage,
+            ];
+        });
+    }
+
+    private function requestHasDataTablesSearch(Request $request): bool
+    {
+        $globalSearch = trim((string) data_get($request->input('search'), 'value', ''));
+        if ($globalSearch !== '') {
+            return true;
+        }
+
+        foreach ((array) $request->input('columns', []) as $column) {
+            if (trim((string) data_get($column, 'search.value', '')) !== '') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function requestOrdersByColumn(Request $request, array $columnNames): bool
+    {
+        $columns = (array) $request->input('columns', []);
+        foreach ((array) $request->input('order', []) as $order) {
+            $idx = data_get($order, 'column');
+            $name = $idx !== null ? data_get($columns, "{$idx}.name") : null;
+            if ($name !== null && in_array($name, $columnNames, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function index()
     {
         $this->ensureSoftDeletesColumnExists();
 
-        $totals = $this->dwhQuery('crm_mst_cust_cov as cov')
-            ->whereNull('cov.deleted_at')
-            ->selectRaw('
-                COUNT(*) as total_data,
-                SUM(CASE WHEN cov.id_coverage IS NOT NULL AND cov.id_coverage != "" THEN 1 ELSE 0 END) as total_tercoverage,
-                SUM(CASE WHEN cov.id_coverage IS NULL OR cov.id_coverage = "" THEN 1 ELSE 0 END) as total_belum_coverage,
-                0 as total_butuh_pengganti
-            ')
-            ->first();
+        $totalsKey = 'outlet:index_totals:' . SelloutQueryService::cacheVersion('sellout');
+        $totals = Cache::remember($totalsKey, 300, function () {
+            return $this->dwhQuery('crm_mst_cust_cov as cov')
+                ->whereNull('cov.deleted_at')
+                ->selectRaw('
+                    COUNT(*) as total_data,
+                    SUM(CASE WHEN cov.id_coverage IS NOT NULL AND cov.id_coverage != "" THEN 1 ELSE 0 END) as total_tercoverage,
+                    SUM(CASE WHEN cov.id_coverage IS NULL OR cov.id_coverage = "" THEN 1 ELSE 0 END) as total_belum_coverage
+                ')
+                ->first();
+        });
 
         $totalData = (int) ($totals->total_data ?? 0);
         $totalTercoverage = (int) ($totals->total_tercoverage ?? 0);
         $totalBelumCoverage = (int) ($totals->total_belum_coverage ?? 0);
-        $totalButuhPengganti = (int) ($totals->total_butuh_pengganti ?? 0);
 
-        $totalUnmappedSellout = $this->unmappedService->getUnmappedMasterCount();
-        $totalUncoveredPilar = $this->unmappedService->getUncoveredPilarCount();
-
-        $coverage = Mapping::active()
-            ->with('user:nik,name')
-            ->get(['id', 'id_coverage', 'cov_desc', 'cov_nik', 'cov_level', 'cov_pilar']);
-        $allCoverage = $coverage;
+        $totalUnmappedSellout = $this->unmappedService->getCachedUnmappedMasterCount();
+        $totalUncoveredPilar = $this->unmappedService->getCachedUncoveredPilarCount();
+        $statsPending = ($totalUnmappedSellout === null || $totalUncoveredPilar === null);
 
         return view('page.outlet.index', compact(
             'totalData',
             'totalTercoverage',
             'totalBelumCoverage',
-            'totalButuhPengganti',
             'totalUnmappedSellout',
             'totalUncoveredPilar',
-            'coverage',
-            'allCoverage'
+            'statsPending'
         ));
     }
 
@@ -123,71 +192,94 @@ class OutletController extends Controller
             ]);
         }
 
-        $latestMappings = $this->dwhQuery('crm_mst_mappings')
-            ->selectRaw('MAX(id) as id, id_coverage')
-            ->whereNull('deleted_at')
-            ->groupBy('id_coverage');
+        $hasSearch = $this->requestHasDataTablesSearch($request);
+        $needsMappingJoin = $hasSearch || $this->requestOrdersByColumn($request, [
+            'mapping.cov_nik',
+            'users.name',
+            'status',
+        ]);
+
+        $countQuery = $this->dwhQuery('crm_mst_cust_cov as cov')->whereNull('cov.deleted_at');
+        $this->coverageAccess->applyScope($countQuery, 'cov.id_coverage');
+        $totalRecords = (int) $countQuery->count();
+
+        $coverageData = $this->getLatestCoverageData();
+        $byCoverage = $coverageData['by_coverage'];
 
         $query = $this->dwhQuery('crm_mst_cust_cov as cov')
             ->leftJoin($this->dwhTable('crm_mst_cust') . ' as master', 'cov.id_konversi', '=', 'master.id_konversi')
-            ->leftJoinSub($latestMappings, 'latest_mappings', function ($join) {
-                $join->on('cov.id_coverage', '=', 'latest_mappings.id_coverage');
-            })
-            ->leftJoin($this->dwhTable('crm_mst_mappings') . ' as mapping', 'latest_mappings.id', '=', 'mapping.id')
-            ->leftJoin(DB::raw($this->authTable('users') . ' as users'), 'mapping.cov_nik', '=', 'users.nik')
-            ->whereNull('cov.deleted_at')
-            ->select([
-                'cov.id',
-                'cov.id_konversi as id_outlet',
-                'cov.id_coverage',
-                DB::raw("'-' as dist"),
-                'master.nama_outlet',
-                DB::raw("'-' as id_cbg_dist"),
-                'master.segment',
-                'cov.pilar as pilar',
+            ->whereNull('cov.deleted_at');
+
+        $select = [
+            'cov.id',
+            'cov.id_konversi as id_outlet',
+            'cov.id_coverage',
+            'master.nama_outlet',
+            'master.segment',
+            'cov.pilar as pilar',
+        ];
+
+        if ($needsMappingJoin) {
+            $latestIds = $coverageData['latest_ids'];
+            $query->leftJoin($this->dwhTable('crm_mst_mappings') . ' as mapping', function ($join) use ($latestIds) {
+                $join->on('cov.id_coverage', '=', 'mapping.id_coverage');
+                if (empty($latestIds)) {
+                    $join->whereRaw('1 = 0');
+                } else {
+                    $join->whereIn('mapping.id', $latestIds);
+                }
+            })->leftJoin(DB::raw($this->authTable('users') . ' as users'), 'mapping.cov_nik', '=', 'users.nik');
+
+            $select = array_merge($select, [
                 'mapping.cov_nik',
                 'mapping.id as mapping_id',
                 'mapping.valid_to',
                 DB::raw('COALESCE(mapping.is_active, 0) as mapping_is_active'),
                 'users.name as user_name',
             ]);
+        }
 
+        $query->select($select);
         $this->coverageAccess->applyScope($query, 'cov.id_coverage');
 
-        return DataTables::of($query)
-            ->addIndexColumn()
-            ->editColumn('dist', function ($row) {
-                return $row->dist ?? '-';
+        $dt = DataTables::of($query)
+            ->setTotalRecords($totalRecords);
+
+        if (!$hasSearch) {
+            $dt->setFilteredRecords($totalRecords);
+        }
+
+        $dt->addIndexColumn()
+            ->editColumn('nama_outlet', fn ($row) => $row->nama_outlet ?? '-')
+            ->editColumn('segment', fn ($row) => $row->segment ?? '-')
+            ->editColumn('pilar', fn ($row) => $row->pilar ?? '-')
+            ->editColumn('cov_nik', function ($row) use ($needsMappingJoin, $byCoverage) {
+                if ($needsMappingJoin) {
+                    return $row->cov_nik ?? '-';
+                }
+                return $byCoverage[$row->id_coverage]['cov_nik'] ?? '-';
             })
-            ->editColumn('nama_outlet', function ($row) {
-                return $row->nama_outlet ?? '-';
+            ->editColumn('user_name', function ($row) use ($needsMappingJoin, $byCoverage) {
+                if ($needsMappingJoin) {
+                    return $row->user_name ?? '-';
+                }
+                return $byCoverage[$row->id_coverage]['user_name'] ?? '-';
             })
-            ->editColumn('kode_cabang', function ($row) {
-                return $row->id_cbg_dist ?? '-';
-            })
-            ->editColumn('kota', function ($row) {
-                return $row->kota ?? '-';
-            })
-            ->editColumn('segment', function ($row) {
-                return $row->segment ?? '-';
-            })
-            ->editColumn('pilar', function ($row) {
-                return $row->pilar ?? '-';
-            })
-            ->editColumn('cov_nik', function ($row) {
-                return $row->cov_nik ?? '-';
-            })
-            ->editColumn('user_name', function ($row) {
-                return $row->user_name ?? '-';
-            })
-            ->addColumn('status', function ($row) {
+            ->addColumn('status', function ($row) use ($needsMappingJoin, $byCoverage) {
                 if (empty($row->id_coverage)) {
                     return '<span class="badge badge-warning text-white">Unmapped</span>';
                 }
 
-                $needsReplacement = empty($row->mapping_id)
-                    || !(bool) $row->mapping_is_active
-                    || !empty($row->valid_to);
+                if ($needsMappingJoin) {
+                    $needsReplacement = empty($row->mapping_id)
+                        || !(bool) $row->mapping_is_active
+                        || !empty($row->valid_to);
+                } else {
+                    $info = $byCoverage[$row->id_coverage] ?? null;
+                    $needsReplacement = empty($info['mapping_id'])
+                        || !(bool) ($info['is_active'] ?? false)
+                        || !empty($info['valid_to']);
+                }
 
                 return $needsReplacement
                     ? '<span class="badge badge-info">Butuh Pengganti</span>'
@@ -196,7 +288,7 @@ class OutletController extends Controller
             ->filterColumn('status', function ($query, $keyword) {
                 $keyword = strtolower($keyword);
 
-                if (str_contains('unmapped', $keyword) || str_contains('belum', $keyword)) {
+                if (strpos('unmapped', $keyword) !== false || strpos('belum', $keyword) !== false) {
                     $query->where(function ($q) {
                         $q->whereNull('cov.id_coverage')
                             ->orWhere('cov.id_coverage', '');
@@ -204,7 +296,7 @@ class OutletController extends Controller
                     return;
                 }
 
-                if (str_contains('butuh pengganti', $keyword) || str_contains('pengganti', $keyword)) {
+                if (strpos('butuh pengganti', $keyword) !== false || strpos('pengganti', $keyword) !== false) {
                     $query->where(function ($q) {
                         $q->whereNotNull('cov.id_coverage')
                             ->where('cov.id_coverage', '!=', '')
@@ -217,7 +309,7 @@ class OutletController extends Controller
                     return;
                 }
 
-                if (str_contains('ok', $keyword)) {
+                if (strpos('ok', $keyword) !== false) {
                     $query->whereNotNull('cov.id_coverage')
                         ->where('cov.id_coverage', '!=', '')
                         ->whereNotNull('mapping.id')
@@ -244,8 +336,9 @@ class OutletController extends Controller
                     . $edit . $delete .
                     '</div>';
             })
-            ->rawColumns(['status', 'action'])
-            ->make(true);
+            ->rawColumns(['status', 'action']);
+
+        return $dt->make(true);
     }
 
     // Ambil master outlet untuk dropdown/search
@@ -448,17 +541,14 @@ class OutletController extends Controller
             return response()->json([]);
         }
 
-        $latestMappings = $this->dwhQuery('crm_mst_mappings')
-            ->selectRaw('MAX(id) as id, id_coverage')
-            ->whereNull('deleted_at')
-            ->groupBy('id_coverage');
+        $coverageData = $this->getLatestCoverageData();
+        $mappingInfo = $coverageData['by_coverage'][$coverageId] ?? null;
+        $needsReplacement = empty($mappingInfo['mapping_id'])
+            || !(bool) ($mappingInfo['is_active'] ?? false)
+            || !empty($mappingInfo['valid_to']);
 
         $outlets = $this->dwhQuery('crm_mst_cust_cov as cov')
             ->leftJoin($this->dwhTable('crm_mst_cust') . ' as master', 'cov.id_konversi', '=', 'master.id_konversi')
-            ->leftJoinSub($latestMappings, 'latest_mappings', function ($join) {
-                $join->on('cov.id_coverage', '=', 'latest_mappings.id_coverage');
-            })
-            ->leftJoin($this->dwhTable('crm_mst_mappings') . ' as mapping', 'latest_mappings.id', '=', 'mapping.id')
             ->where('cov.id_coverage', $coverageId)
             ->whereNull('cov.deleted_at')
             ->select([
@@ -469,18 +559,11 @@ class OutletController extends Controller
                 'master.kota',
                 'cov.pilar',
                 'cov.id_coverage',
-                'mapping.id as mapping_id',
-                'mapping.valid_to',
-                DB::raw('COALESCE(mapping.is_active, 0) as mapping_is_active'),
             ])
             ->orderBy('cov.id_konversi')
             ->get();
 
-        $result = $outlets->map(function ($row) {
-            $needsReplacement = empty($row->mapping_id)
-                || !(bool) $row->mapping_is_active
-                || !empty($row->valid_to);
-
+        $result = $outlets->map(function ($row) use ($needsReplacement) {
             return [
                 'id'                => $row->id,
                 'id_outlet'         => $row->id_konversi,
@@ -514,25 +597,23 @@ class OutletController extends Controller
 
     public function unmappedSelloutData(Request $request)
     {
+        $hasSearch = $this->requestHasDataTablesSearch($request);
+        $totalRecords = $this->unmappedService->getUnmappedMasterCount();
         $query = $this->unmappedService->getUnmappedMasterQuery();
 
-        return DataTables::of($query)
-            ->addIndexColumn()
-            ->editColumn('dist', function ($row) {
-                return $row->dist ?? '-';
-            })
-            ->editColumn('id_cbg', function ($row) {
-                return $row->id_cbg ?? '-';
-            })
-            ->editColumn('id_outlet', function ($row) {
-                return $row->id_outlet ?? '-';
-            })
-            ->editColumn('nama_outlet', function ($row) {
-                return $row->nama_outlet ?? '-';
-            })
-            ->editColumn('segment_dist', function ($row) {
-                return $row->segment_dist ?? '-';
-            })
+        $dt = DataTables::of($query)
+            ->setTotalRecords($totalRecords);
+
+        if (!$hasSearch) {
+            $dt->setFilteredRecords($totalRecords);
+        }
+
+        return $dt->addIndexColumn()
+            ->editColumn('dist', fn ($row) => $row->dist ?? '-')
+            ->editColumn('id_cbg', fn ($row) => $row->id_cbg ?? '-')
+            ->editColumn('id_outlet', fn ($row) => $row->id_outlet ?? '-')
+            ->editColumn('nama_outlet', fn ($row) => $row->nama_outlet ?? '-')
+            ->editColumn('segment_dist', fn ($row) => $row->segment_dist ?? '-')
             ->addColumn('action', function ($row) {
                 $dataJson = htmlspecialchars(json_encode([
                     'dist'         => $row->dist ?? '',
@@ -555,22 +636,23 @@ class OutletController extends Controller
 
     public function uncoveredPilarData(Request $request)
     {
-        $query = $this->unmappedService->getUncoveredPilarQuery();
+        $hasSearch = $this->requestHasDataTablesSearch($request);
+        $sortByDistCount = $this->requestOrdersByColumn($request, ['total_dist_outlets']);
+        $totalRecords = $this->unmappedService->getUncoveredPilarCount();
+        $query = $this->unmappedService->getUncoveredPilarQuery($sortByDistCount);
 
-        return DataTables::of($query)
-            ->addIndexColumn()
-            ->editColumn('id_konversi', function ($row) {
-                return $row->id_konversi ?? '-';
-            })
-            ->editColumn('nama_outlet', function ($row) {
-                return $row->nama_outlet ?? '-';
-            })
-            ->editColumn('segment', function ($row) {
-                return $row->segment ?? '-';
-            })
-            ->editColumn('pilar', function ($row) {
-                return '<span class="badge badge-light-primary font-weight-bold">' . ($row->pilar ?? '-') . '</span>';
-            })
+        $dt = DataTables::of($query)
+            ->setTotalRecords($totalRecords);
+
+        if (!$hasSearch) {
+            $dt->setFilteredRecords($totalRecords);
+        }
+
+        $response = $dt->addIndexColumn()
+            ->editColumn('id_konversi', fn ($row) => $row->id_konversi ?? '-')
+            ->editColumn('nama_outlet', fn ($row) => $row->nama_outlet ?? '-')
+            ->editColumn('segment', fn ($row) => $row->segment ?? '-')
+            ->editColumn('pilar', fn ($row) => '<span class="badge badge-light-primary font-weight-bold">' . e($row->pilar ?? '-') . '</span>')
             ->addColumn('action', function ($row) {
                 $dataJson = htmlspecialchars(json_encode([
                     'id_konversi' => $row->id_konversi ?? '',
@@ -587,13 +669,33 @@ class OutletController extends Controller
             })
             ->rawColumns(['pilar', 'action'])
             ->make(true);
+
+        if (!$sortByDistCount) {
+            $payload = $response->getData(true);
+            if (!empty($payload['data'])) {
+                $ids = array_column($payload['data'], 'id_konversi');
+                $distCounts = $this->unmappedService->getDistOutletCounts($ids);
+
+                foreach ($payload['data'] as &$row) {
+                    $pilarRaw = trim(strip_tags((string) ($row['pilar'] ?? '')));
+                    $row['total_dist_outlets'] = $distCounts[($row['id_konversi'] ?? '') . '|' . $pilarRaw] ?? 0;
+                }
+                unset($row);
+
+                $response->setData($payload);
+            }
+        }
+
+        return $response;
     }
 
-    public function unmappedSelloutStats()
+    public function unmappedSelloutStats(Request $request)
     {
+        $forceRefresh = $request->boolean('refresh');
+
         return response()->json([
-            'total_unmapped_outlet' => $this->unmappedService->getUnmappedMasterCount(),
-            'total_uncovered_pilar' => $this->unmappedService->getUncoveredPilarCount(),
+            'total_unmapped_outlet' => $this->unmappedService->getUnmappedMasterCount($forceRefresh),
+            'total_uncovered_pilar' => $this->unmappedService->getUncoveredPilarCount($forceRefresh),
         ]);
     }
 

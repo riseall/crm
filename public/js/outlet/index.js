@@ -5,6 +5,33 @@ $(document).ready(function() {
         routes: {}
     };
 
+    function bindDebouncedSearch(api, inputSelector, placeholder) {
+        var $input = $(inputSelector);
+        var timer = null;
+
+        $input
+            .off('.DT')
+            .attr('placeholder', placeholder)
+            .on('keyup search', function(e) {
+                var value = this.value.trim();
+
+                if (e.type === 'keyup' && e.key === 'Enter') {
+                    clearTimeout(timer);
+                    if (value.length === 0 || value.length >= 2) {
+                        api.search(value).draw();
+                    }
+                    return;
+                }
+
+                clearTimeout(timer);
+                timer = setTimeout(function() {
+                    if (value.length === 0 || value.length >= 2) {
+                        api.search(value).draw();
+                    }
+                }, 700);
+            });
+    }
+
     // Inisialisasi DataTable Mapping (Tab 1)
     window.tableMapping = $('#tblMapping').DataTable({
         processing: true,
@@ -13,31 +40,7 @@ $(document).ready(function() {
         autoWidth: false,
         ajax: config.routes.data || '/outlet/data',
         initComplete: function() {
-            var api = this.api();
-            var $input = $('#tblMapping_filter input');
-            var timer = null;
-
-            $input
-                .off('.DT')
-                .attr('placeholder', 'Min. 2 karakter')
-                .on('keyup search', function(e) {
-                    var value = this.value.trim();
-
-                    if (e.type === 'keyup' && e.key === 'Enter') {
-                        clearTimeout(timer);
-                        if (value.length === 0 || value.length >= 2) {
-                            api.search(value).draw();
-                        }
-                        return;
-                    }
-
-                    clearTimeout(timer);
-                    timer = setTimeout(function() {
-                        if (value.length === 0 || value.length >= 2) {
-                            api.search(value).draw();
-                        }
-                    }, 700);
-                });
+            bindDebouncedSearch(this.api(), '#tblMapping_filter input', 'Min. 2 karakter');
         },
         columns: [{
                 data: 'DT_RowIndex',
@@ -109,31 +112,7 @@ $(document).ready(function() {
             autoWidth: false,
             ajax: config.routes.unmappedData || '/outlet/unmapped/data',
             initComplete: function() {
-                var api = this.api();
-                var $input = $('#tblUnmappedSellout_filter input');
-                var timer = null;
-
-                $input
-                    .off('.DT')
-                    .attr('placeholder', 'Cari cabang/outlet...')
-                    .on('keyup search', function(e) {
-                        var value = this.value.trim();
-
-                        if (e.type === 'keyup' && e.key === 'Enter') {
-                            clearTimeout(timer);
-                            if (value.length === 0 || value.length >= 2) {
-                                api.search(value).draw();
-                            }
-                            return;
-                        }
-
-                        clearTimeout(timer);
-                        timer = setTimeout(function() {
-                            if (value.length === 0 || value.length >= 2) {
-                                api.search(value).draw();
-                            }
-                        }, 700);
-                    });
+                bindDebouncedSearch(this.api(), '#tblUnmappedSellout_filter input', 'Cari cabang/outlet...');
             },
             columns: [{
                     data: 'DT_RowIndex',
@@ -191,31 +170,7 @@ $(document).ready(function() {
             autoWidth: false,
             ajax: config.routes.uncoveredData || '/outlet/uncovered/data',
             initComplete: function() {
-                var api = this.api();
-                var $input = $('#tblUncoveredPilar_filter input');
-                var timer = null;
-
-                $input
-                    .off('.DT')
-                    .attr('placeholder', 'Cari ID konversi/nama...')
-                    .on('keyup search', function(e) {
-                        var value = this.value.trim();
-
-                        if (e.type === 'keyup' && e.key === 'Enter') {
-                            clearTimeout(timer);
-                            if (value.length === 0 || value.length >= 2) {
-                                api.search(value).draw();
-                            }
-                            return;
-                        }
-
-                        clearTimeout(timer);
-                        timer = setTimeout(function() {
-                            if (value.length === 0 || value.length >= 2) {
-                                api.search(value).draw();
-                            }
-                        }, 700);
-                    });
+                bindDebouncedSearch(this.api(), '#tblUncoveredPilar_filter input', 'Cari ID konversi/nama...');
             },
             columns: [{
                     data: 'DT_RowIndex',
@@ -270,17 +225,17 @@ $(document).ready(function() {
             if (!window.tableUnmappedInitialized) {
                 initUnmappedTable();
             } else if (window.tableUnmapped) {
-                window.tableUnmapped.columns.adjust().draw();
+                window.tableUnmapped.columns.adjust();
             }
         } else if (target === '#kt_tab_uncovered_pilar') {
             if (!window.tableUncoveredInitialized) {
                 initUncoveredTable();
             } else if (window.tableUncovered) {
-                window.tableUncovered.columns.adjust().draw();
+                window.tableUncovered.columns.adjust();
             }
         } else if (target === '#kt_tab_mapping') {
             if (window.tableMapping) {
-                window.tableMapping.columns.adjust().draw();
+                window.tableMapping.columns.adjust();
             }
         }
     });
@@ -339,21 +294,29 @@ $(document).ready(function() {
         if (window.tableUnmapped) {
             window.tableUnmapped.ajax.reload(null, false);
         }
-        updateUnmappedCounters();
+        updateUnmappedCounters(true);
     });
 
     $('#btnRefreshUncovered').on('click', function() {
         if (window.tableUncovered) {
             window.tableUncovered.ajax.reload(null, false);
         }
-        updateUnmappedCounters();
+        updateUnmappedCounters(true);
     });
 
-    window.updateUnmappedCounters = function() {
+    window.updateUnmappedCounters = function(forceRefresh) {
         var statsUrl = config.routes.unmappedStats || '/outlet/unmapped/stats';
-        $.get(statsUrl, function(res) {
-            $('#badgeUnmappedCount').text(res.total_unmapped_outlet || 0);
-            $('#badgeUncoveredCount').text(res.total_uncovered_pilar || 0);
+        var params = forceRefresh ? { refresh: 1 } : {};
+        $.get(statsUrl, params, function(res) {
+            var unmapped = res.total_unmapped_outlet || 0;
+            var uncovered = res.total_uncovered_pilar || 0;
+            $('#statUnmappedSellout').text(unmapped);
+            $('#badgeUnmappedCount').text(unmapped);
+            $('#badgeUncoveredCount').text(uncovered);
         });
     };
+
+    if (config.statsPending) {
+        window.updateUnmappedCounters(false);
+    }
 });
