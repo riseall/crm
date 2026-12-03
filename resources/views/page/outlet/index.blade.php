@@ -22,7 +22,9 @@
             </x-stat-card>
         </div>
         <div class="col-12 col-sm-6 col-xl-3 mb-0">
-            <x-stat-card title="sellout belum termapping" value="{{ $totalUnmappedSellout }}" subtitle="Perlu Dipetakan"
+            <x-stat-card title="sellout belum termapping"
+                value="{{ $totalUnmappedSellout !== null ? $totalUnmappedSellout : '...' }}"
+                valueId="statUnmappedSellout" subtitle="Perlu Dipetakan"
                 subtitleColor="text-danger" icon="fas fa-exclamation-triangle" color="danger">
             </x-stat-card>
         </div>
@@ -43,7 +45,7 @@
                             <span class="nav-icon"><i class="fas fa-exclamation-triangle text-danger"></i></span>
                             <span class="nav-text font-weight-bolder">Outlet Sellout Tanpa Master</span>
                             <span class="badge badge-danger font-weight-bolder ml-2"
-                                id="badgeUnmappedCount">{{ $totalUnmappedSellout }}</span>
+                                id="badgeUnmappedCount">{{ $totalUnmappedSellout !== null ? $totalUnmappedSellout : '...' }}</span>
                         </a>
                     </li>
                     <li class="nav-item">
@@ -51,7 +53,7 @@
                             <span class="nav-icon"><i class="fas fa-user-times text-warning"></i></span>
                             <span class="nav-text font-weight-bolder">Outlet Belum Ada Coverage Pilar</span>
                             <span class="badge badge-warning font-weight-bolder ml-2"
-                                id="badgeUncoveredCount">{{ $totalUncoveredPilar }}</span>
+                                id="badgeUncoveredCount">{{ $totalUncoveredPilar !== null ? $totalUncoveredPilar : '...' }}</span>
                         </a>
                     </li>
                 </ul>
@@ -204,6 +206,7 @@
     <script>
         window.OutletPageConfig = {
             csrfToken: '{{ csrf_token() }}',
+            statsPending: {{ $statsPending ? 'true' : 'false' }},
             routes: {
                 data: '{{ route('outlet.data') }}',
                 unmappedData: '{{ route('outlet.unmapped.data') }}',

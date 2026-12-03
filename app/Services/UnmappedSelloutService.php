@@ -2,18 +2,43 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class UnmappedSelloutService
 {
     private const CONN_DWH = 'db_dwh';
+    private const STATS_CACHE_TTL = 300;
 
     /**
      * Helper to get table with database name on DWH connection.
      */
     private function dwhTable(string $table): string
     {
-        return DB::connection(self::CONN_DWH)->getDatabaseName() . '.' . $table;
+        $conn = DB::connection(self::CONN_DWH);
+
+        return $conn->getDriverName() === 'sqlite' ? $table : $conn->getDatabaseName() . '.' . $table;
+    }
+
+    private function statsCacheKey(string $suffix): string
+    {
+        return 'outlet:unmapped:' . SelloutQueryService::cacheVersion('sellout') . ':' . $suffix;
+    }
+
+    private function pilarExprSql(): string
+    {
+        return "CASE WHEN so.pilar_sub IN ('ETHICOM', 'ETHIPROM', 'ETHICAL') THEN 'ETHICAL' ELSE COALESCE(NULLIF(so.pilar_sub, ''), 'ETHICAL') END";
+    }
+
+    private function applyUncoveredPilarNotExists($query): void
+    {
+        $query->whereNotExists(function ($sub) {
+            $sub->select(DB::raw(1))
+                ->from(DB::raw($this->dwhTable('crm_mst_cust_cov') . ' as cov'))
+                ->whereColumn('cov.id_konversi', 'so.id_konversi')
+                ->whereNull('cov.deleted_at')
+                ->whereRaw("(cov.pilar = so.pilar OR (so.pilar = 'ETHICAL' AND cov.pilar IN ('ETHICOM', 'ETHIPROM', 'ETHICAL')))");
+        });
     }
 
     // =========================================================================
@@ -55,16 +80,29 @@ class UnmappedSelloutService
             ]);
     }
 
+    public function getCachedUnmappedMasterCount(): ?int
+    {
+        $cached = Cache::get($this->statsCacheKey('master_count'));
+
+        return $cached !== null ? (int) $cached : null;
+    }
+
     /**
      * Total count of distinct unmapped master outlets (including name/segment variations).
      */
-    public function getUnmappedMasterCount(): int
+    public function getUnmappedMasterCount(bool $forceRefresh = false): int
     {
-        $stats = $this->getUnmappedMasterBaseQuery()
-            ->selectRaw('COUNT(DISTINCT CONCAT_WS("__", COALESCE(so.dist, ""), COALESCE(so.id_cbg, ""), COALESCE(so.id_outlet, ""), COALESCE(so.nama_outlet, ""), COALESCE(so.segment_dist, ""))) as total_count')
-            ->first();
+        $key = $this->statsCacheKey('master_count');
+        if ($forceRefresh) {
+            Cache::forget($key);
+        }
 
-        return (int) ($stats->total_count ?? 0);
+        return (int) Cache::remember($key, self::STATS_CACHE_TTL, function () {
+            return (int) DB::connection(self::CONN_DWH)
+                ->query()
+                ->fromSub($this->getUnmappedMasterQuery(), 'unmapped_agg')
+                ->count();
+        });
     }
 
     // =========================================================================
@@ -91,39 +129,109 @@ class UnmappedSelloutService
 
     /**
      * Grouped distinct uncovered pilar query.
+     * Pre-aggregates distinct (id_konversi, pilar) pairs before joining master & checking coverage.
      */
-    public function getUncoveredPilarQuery()
+    public function getUncoveredPilarQuery(bool $withDistCount = false)
     {
-        $pilarExpr = "CASE WHEN so.pilar_sub IN ('ETHICOM', 'ETHIPROM', 'ETHICAL') THEN 'ETHICAL' ELSE COALESCE(NULLIF(so.pilar_sub, ''), 'ETHICAL') END";
+        $pilarExpr = $this->pilarExprSql();
 
-        return $this->getUncoveredPilarBaseQuery()
-            ->leftJoin(DB::raw($this->dwhTable('crm_mst_cust') . ' as master'), 'so.id_konversi', '=', 'master.id_konversi')
-            ->groupBy([
+        $agg = DB::connection(self::CONN_DWH)
+            ->table('crm_sellout_summary as so')
+            ->whereNotNull('so.id_konversi')
+            ->where('so.id_konversi', '!=', '');
+
+        if ($withDistCount) {
+            $agg->groupBy([
                 'so.id_konversi',
-                'master.nama_outlet',
-                'master.segment',
                 DB::raw($pilarExpr),
-            ])
+            ])->select([
+                'so.id_konversi',
+                DB::raw("{$pilarExpr} as pilar"),
+                DB::raw("COUNT(DISTINCT CONCAT(COALESCE(so.dist, ''), '_', COALESCE(so.id_cbg, ''), '_', COALESCE(so.id_outlet, ''))) as total_dist_outlets"),
+            ]);
+        } else {
+            $agg->selectRaw("DISTINCT so.id_konversi, {$pilarExpr} as pilar");
+        }
+
+        $query = DB::connection(self::CONN_DWH)
+            ->query()
+            ->fromSub($agg, 'so')
+            ->leftJoin(DB::raw($this->dwhTable('crm_mst_cust') . ' as master'), 'so.id_konversi', '=', 'master.id_konversi')
             ->select([
                 'so.id_konversi',
                 'master.nama_outlet',
                 'master.segment',
-                DB::raw("{$pilarExpr} as pilar"),
-                DB::raw("COUNT(DISTINCT CONCAT(COALESCE(so.dist, ''), '_', COALESCE(so.id_cbg, ''), '_', COALESCE(so.id_outlet, ''))) as total_dist_outlets"),
+                'so.pilar',
+                $withDistCount ? 'so.total_dist_outlets' : DB::raw('0 as total_dist_outlets'),
             ]);
+
+        $this->applyUncoveredPilarNotExists($query);
+
+        return $query;
+    }
+
+    /**
+     * Batch-compute distinct distributor outlet counts only for the visible page's id_konversi list.
+     *
+     * @param  array<int, string>  $idKonversiList
+     * @return array<string, int>  Keyed by "{id_konversi}|{pilar}"
+     */
+    public function getDistOutletCounts(array $idKonversiList): array
+    {
+        $ids = array_values(array_unique(array_filter($idKonversiList)));
+        if (empty($ids)) {
+            return [];
+        }
+
+        $pilarExpr = $this->pilarExprSql();
+        $rows = DB::connection(self::CONN_DWH)
+            ->table('crm_sellout_summary as so')
+            ->whereIn('so.id_konversi', $ids)
+            ->selectRaw("DISTINCT so.id_konversi, {$pilarExpr} as pilar, so.dist, so.id_cbg, so.id_outlet")
+            ->get();
+
+        $counts = [];
+        foreach ($rows as $row) {
+            $key = $row->id_konversi . '|' . $row->pilar;
+            $counts[$key] = ($counts[$key] ?? 0) + 1;
+        }
+
+        return $counts;
+    }
+
+    public function getCachedUncoveredPilarCount(): ?int
+    {
+        $cached = Cache::get($this->statsCacheKey('uncovered_count'));
+
+        return $cached !== null ? (int) $cached : null;
     }
 
     /**
      * Total count of distinct (id_konversi, pilar) needing coverage assignment.
      */
-    public function getUncoveredPilarCount(): int
+    public function getUncoveredPilarCount(bool $forceRefresh = false): int
     {
-        $pilarExpr = "CASE WHEN so.pilar_sub IN ('ETHICOM', 'ETHIPROM', 'ETHICAL') THEN 'ETHICAL' ELSE COALESCE(NULLIF(so.pilar_sub, ''), 'ETHICAL') END";
+        $key = $this->statsCacheKey('uncovered_count');
+        if ($forceRefresh) {
+            Cache::forget($key);
+        }
 
-        $stats = $this->getUncoveredPilarBaseQuery()
-            ->selectRaw("COUNT(DISTINCT CONCAT(so.id_konversi, '_', {$pilarExpr})) as total_count")
-            ->first();
+        return (int) Cache::remember($key, self::STATS_CACHE_TTL, function () {
+            $pilarExpr = $this->pilarExprSql();
 
-        return (int) ($stats->total_count ?? 0);
+            $agg = DB::connection(self::CONN_DWH)
+                ->table('crm_sellout_summary as so')
+                ->whereNotNull('so.id_konversi')
+                ->where('so.id_konversi', '!=', '')
+                ->selectRaw("DISTINCT so.id_konversi, {$pilarExpr} as pilar");
+
+            $query = DB::connection(self::CONN_DWH)
+                ->query()
+                ->fromSub($agg, 'so');
+
+            $this->applyUncoveredPilarNotExists($query);
+
+            return (int) $query->count();
+        });
     }
 }
