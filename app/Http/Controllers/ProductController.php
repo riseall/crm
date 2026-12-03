@@ -29,10 +29,22 @@ class ProductController extends Controller
 
     public function index()
     {
-        $totalData = Product::count();
-        $totalProdDist = MPart::where('dist', '!=', 'Nusindo')->count();
-        $newData = Product::where('created_at', '>=', now()->subDays(7))->count();
-        $updatedToday = Product::whereDate('updated_at', today())->count();
+        $stats = Product::query()
+            ->selectRaw(
+                'COUNT(*) as total_data,
+                 SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) as new_data,
+                 SUM(CASE WHEN updated_at >= ? AND updated_at < ? THEN 1 ELSE 0 END) as updated_today',
+                [now()->subDays(7), today(), today()->addDay()]
+            )
+            ->first();
+
+        $totalData = (int) ($stats ? $stats->total_data : 0);
+        $newData = (int) ($stats ? $stats->new_data : 0);
+        $updatedToday = (int) ($stats ? $stats->updated_today : 0);
+        $totalProdDist = DB::connection('db_dwh')
+            ->table('ph_pt_mstr_dist')
+            ->where('dist', '!=', 'Nusindo')
+            ->count();
 
         $coverage = Mapping::active()->where('cov_level_desc', 'PM')->with('user')->get();
 
@@ -41,14 +53,16 @@ class ProductController extends Controller
 
     public function data()
     {
-        $partQuery = MPart::query()
-            ->select('pt_ph', DB::raw('MIN(pt_desc) as pt_desc'))
-            ->groupBy('pt_ph');
+        $isMysql = DB::connection('db_dwh')->getDriverName() !== 'sqlite';
 
         $query = Product::query()
-            ->whereNull('crm_mst_products.deleted_at')
-            ->leftJoinSub($partQuery, 'parts', function ($join) {
-                $join->on('crm_mst_products.pt_ph', '=', 'parts.pt_ph');
+            ->leftJoin('ph_pt_mstr as parts', function ($join) use ($isMysql) {
+                if ($isMysql) {
+                    // Samakan charset utf8mb4 -> latin1 agar join pakai PRIMARY KEY ph_pt_mstr
+                    $join->whereRaw('CONVERT(crm_mst_products.pt_ph USING latin1) = parts.pt_part');
+                } else {
+                    $join->on('crm_mst_products.pt_ph', '=', 'parts.pt_part');
+                }
             })
             ->select([
                 'crm_mst_products.id',
@@ -108,12 +122,13 @@ class ProductController extends Controller
     public function getProduk(Request $request)
     {
         $search = $request->get('q', '');
-        $produk = MPart::where(function ($q) use ($search) {
-            $q->where('pt_ph', 'like', "%$search%")
-                ->orWhere('pt_desc', 'like', "%$search%");
-        })
-            ->select('pt_ph as id', DB::raw("CONCAT(pt_ph, ' - ', MIN(pt_desc)) as text"))
-            ->groupBy('pt_ph')
+        $produk = DB::connection('db_dwh')
+            ->table('ph_pt_mstr')
+            ->where(function ($q) use ($search) {
+                $q->where('pt_part', 'like', "%$search%")
+                    ->orWhere('pt_desc', 'like', "%$search%");
+            })
+            ->select('pt_part as id', DB::raw("CONCAT(pt_part, ' - ', COALESCE(pt_desc, '')) as text"))
             ->limit(30)
             ->get();
 
@@ -156,7 +171,17 @@ class ProductController extends Controller
 
     public function show($id)
     {
-        return response()->json(Product::with(['mpart', 'coverage.user'])->findOrFail($id));
+        $product = Product::findOrFail($id);
+        $part = DB::connection('db_dwh')
+            ->table('ph_pt_mstr')
+            ->select('pt_part as pt_ph', 'pt_desc')
+            ->where('pt_part', $product->pt_ph)
+            ->first();
+
+        $payload = $product->toArray();
+        $payload['mpart'] = $part;
+
+        return response()->json($payload);
     }
 
     public function update(Request $request, $id)

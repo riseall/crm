@@ -90,15 +90,15 @@ class TopMarketingController extends Controller
     public function upload(Request $request, TopMarketingImportService $service)
     {
         $validated = $request->validate([
-            'bulan' => 'required|integer|min:1|max:12',
             'tahun' => 'required|integer|min:2000|max:2100',
-            'file' => 'required|file|max:5120|mimes:xlsx,csv,txt',
+            'triwulan' => 'required|integer|min:1|max:4',
+            'file' => 'required|file|max:40960|mimes:xlsx,csv,txt',
         ]);
 
         try {
             $result = $service->import(
                 $request->file('file'),
-                (int) $validated['bulan'],
+                (int) $validated['triwulan'],
                 (int) $validated['tahun']
             );
         } catch (\Throwable $e) {
@@ -109,7 +109,12 @@ class TopMarketingController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Upload top marketing berhasil. ' . $result['inserted'] . ' baris tersimpan.',
+            'message' => sprintf(
+                'Upload top marketing Q%d %d berhasil. %s baris tersimpan.',
+                $result['quarter'],
+                $result['year'],
+                number_format($result['inserted'], 0, ',', '.')
+            ),
             'data' => $result,
         ]);
     }
