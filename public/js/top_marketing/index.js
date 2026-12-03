@@ -24,9 +24,10 @@ $(document).ready(function() {
     }
 
     function syncUploadPeriod() {
-        var period = splitPeriod($('#upload_periode').val());
+        var period = splitPeriod($('#filter_periode').val());
+        var month = parseInt(period.bulan, 10) || (new Date().getMonth() + 1);
         $('#upload_tahun').val(period.tahun);
-        $('#upload_bulan').val(parseInt(period.bulan, 10));
+        $('#upload_triwulan').val(Math.ceil(month / 3));
     }
 
     var table = $('#table_top_marketing').DataTable({
@@ -137,16 +138,13 @@ $(document).ready(function() {
         table.ajax.reload();
     });
 
-    $('#upload_periode').on('change changeDate input', syncUploadPeriod);
-
     $('#modalUploadTopMarketing').on('shown.bs.modal', function() {
-        $('#upload_periode').val($('#filter_periode').val()).trigger('change');
+        syncUploadPeriod();
         $('#upload_file_error').text('');
     });
 
     $('#formUploadTopMarketing').on('submit', function(e) {
         e.preventDefault();
-        syncUploadPeriod();
 
         var form = this;
         var formData = new FormData(form);
@@ -175,9 +173,16 @@ $(document).ready(function() {
                 var response = xhr.responseJSON || {};
                 var message = response.message || 'Upload top marketing gagal.';
 
-                if (response.errors && response.errors.file && response.errors.file.length) {
-                    message = response.errors.file[0];
-                    $('#upload_file_error').text(message);
+                if (response.errors) {
+                    if (response.errors.file && response.errors.file.length) {
+                        message = response.errors.file[0];
+                        $('#upload_file_error').text(message);
+                    } else {
+                        var firstField = Object.keys(response.errors)[0];
+                        if (firstField && response.errors[firstField].length) {
+                            message = response.errors[firstField][0];
+                        }
+                    }
                 }
 
                 Swal.fire('Gagal', message, 'error');

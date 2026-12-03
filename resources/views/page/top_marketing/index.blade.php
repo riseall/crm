@@ -71,8 +71,8 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title" id="modalUploadTopMarketingLabel">Upload Top Marketing
-                        <span class="d-block text-muted pt-2 font-size-sm">Data bulan yang dipilih akan diganti dari file
-                            upload.</span>
+                        <span class="d-block text-muted pt-2 font-size-sm">Data triwulan yang dipilih (3 bulan) akan diganti
+                            dari file upload.</span>
                     </h5>
                     <button type="button" class="close" data-dismiss="modal" aria-label="Close">
                         <i aria-hidden="true" class="ki ki-close"></i>
@@ -81,18 +81,30 @@
                 <form id="formUploadTopMarketing" enctype="multipart/form-data">
                     @csrf
                     <div class="modal-body">
-                        <div class="form-group">
-                            <label>Periode Upload</label>
-                            <input type="text" class="form-control top-marketing-monthpicker" name="periode"
-                                id="upload_periode" value="{{ now()->format('Y-m') }}" autocomplete="off" required>
-                            <input type="hidden" name="tahun" id="upload_tahun" value="{{ now()->year }}">
-                            <input type="hidden" name="bulan" id="upload_bulan" value="{{ now()->month }}">
+                        @php $currentQuarter = (int) ceil(now()->month / 3); @endphp
+                        <div class="row">
+                            <div class="col-md-5 form-group">
+                                <label for="upload_tahun">Tahun</label>
+                                <input type="number" class="form-control" name="tahun" id="upload_tahun"
+                                    value="{{ now()->year }}" min="2000" max="2100" required>
+                            </div>
+                            <div class="col-md-7 form-group">
+                                <label for="upload_triwulan">Triwulan</label>
+                                <select class="form-control" name="triwulan" id="upload_triwulan" required>
+                                    <option value="1" {{ $currentQuarter === 1 ? 'selected' : '' }}>Q1 (Januari - Maret)</option>
+                                    <option value="2" {{ $currentQuarter === 2 ? 'selected' : '' }}>Q2 (April - Juni)</option>
+                                    <option value="3" {{ $currentQuarter === 3 ? 'selected' : '' }}>Q3 (Juli - September)</option>
+                                    <option value="4" {{ $currentQuarter === 4 ? 'selected' : '' }}>Q4 (Oktober - Desember)</option>
+                                </select>
+                            </div>
                         </div>
                         <div class="form-group mb-0">
                             <label>File Excel</label>
                             <input type="file" class="form-control" name="file" id="upload_file" accept=".xlsx,.csv"
                                 required>
                             <span class="form-text text-muted mt-2">
+                                Pastikan kolom <code>bulan</code> (1-12) sesuai triwulan yang dipilih (maks. 40 MB).
+                                <br>
                                 Belum punya template?
                                 <a href="{{ asset('storage/template/Template_Upload_TOP_per_Bulan.xlsx') }}" download
                                     class="text-primary font-weight-bold">
